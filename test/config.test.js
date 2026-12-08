@@ -15,7 +15,7 @@ describe('config loader & validator', () => {
     assert.equal(cfg.maxIterations, 4);
     assert.equal(cfg.maxTokens, 25000);
     assert.equal(cfg.testTimeoutMs, 20000);
-    assert.equal(cfg.model, 'gemini-2.5-flash');
+    assert.equal(cfg.model, 'gemini-3.5-flash-lite');
     assert.equal(cfg.dryRun, true);
     assert.equal(cfg.maxPatchLines, 120);
     assert.equal(cfg.maxFilesPerPatch, 3);

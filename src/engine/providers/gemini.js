@@ -35,14 +35,22 @@ function parseRetryDelayMs(headers) {
 export function createGeminiProvider(opts) {
   const { apiKey, baseUrl = DEFAULT_BASE_URL, fetchFn = fetch, sleepFn = defaultSleep } = opts;
 
-  if (!apiKey || typeof apiKey !== 'string') {
+  if (!apiKey || typeof apiKey !== 'string' || !apiKey.trim()) {
     throw new Error('GeminiProvider requires a non-empty apiKey');
   }
+  const cleanKey = apiKey.trim();
 
   return {
     async propose(req) {
-      const targetModel = req.model || opts.model || 'gemini-2.5-flash';
-      const url = `${baseUrl}/${encodeURIComponent(targetModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const targetModel = req.model || opts.model || 'gemini-3.5-flash-lite';
+      const url = `${baseUrl}/${encodeURIComponent(targetModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
+
+      const generationConfig = {
+        maxOutputTokens: req.maxOutputTokens,
+      };
+      if (opts.thinkingBudget !== undefined) {
+        generationConfig.thinkingConfig = { thinkingBudget: opts.thinkingBudget };
+      }
 
       const body = JSON.stringify({
         systemInstruction: {
@@ -54,10 +62,7 @@ export function createGeminiProvider(opts) {
             parts: [{ text: req.userPrompt }],
           },
         ],
-        generationConfig: {
-          maxOutputTokens: req.maxOutputTokens,
-          thinkingConfig: { thinkingBudget: 0 },
-        },
+        generationConfig,
       });
 
       const start = Date.now();
@@ -77,7 +82,7 @@ export function createGeminiProvider(opts) {
           });
         }
 
-        if (res.status === 429 && !retried429) {
+        if ((res.status === 429 || res.status === 503) && !retried429) {
           retried429 = true;
           await sleepFn(parseRetryDelayMs(res.headers));
           continue;

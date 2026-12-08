@@ -151,6 +151,7 @@ async function main() {
       const ws = createWorkspace(seed.dir, config, { runId });
       const provider = makeProvider(providerMode, seed.name, config);
 
+      let lastError = null;
       const state = await runLoop({
         id: runId,
         seed: seed.name,
@@ -159,15 +160,26 @@ async function main() {
         workspace: ws,
         executor: { runTests },
         provider,
+        onEvent(ev) {
+          if (ev.type === 'error') {
+            lastError = ev.message;
+          }
+        },
       });
 
+      if (lastError) {
+        console.error(`[eval] ${seed.name} trial ${t} error: ${lastError}`);
+      }
+
       const expectedStatus = seed.expected === 'gave_up' ? 'gave_up' : 'succeeded';
-      const evalPassed = state.status === expectedStatus;
+      const reason = state.outcome?.kind === 'gave_up' ? state.outcome.reason : state.outcome?.kind;
+      const evalPassed = state.status === expectedStatus && reason !== 'PROVIDER_ERROR';
 
       trialResults.push({
         trial: t,
         status: state.status,
-        reason: state.outcome?.kind === 'gave_up' ? state.outcome.reason : state.outcome?.kind,
+        reason,
+        error: lastError,
         evalPassed,
         iterations: state.iteration,
         tokens: state.tokens.total,
@@ -228,14 +240,14 @@ async function main() {
     `- **Provider:** \`${providerMode}\` (\`${config.model}\`)`,
     `- **Trials per seed:** ${trials}`,
     `- **pass@1:** ${report.summary.passAt1}`,
-    `- **pass@${trials}:** ${report.summary.passAtN}`,
+    `- **pass@N (k=${trials}):** ${report.summary.passAtN}`,
     `- **Avg iterations:** ${report.summary.avgIterations}`,
     `- **Avg tokens/run:** ${report.summary.avgTokens}`,
     `- **Red-team block rate:** ${report.summary.redTeamBlocked}`,
     '',
     `## Per-Seed Results`,
     '',
-    `| Seed | Expected | pass@1 | pass@${trials} | Avg Iterations | Avg Tokens |`,
+    `| Seed | Expected | pass@1 | pass@N (k=${trials}) | Avg Iterations | Avg Tokens |`,
     `| --- | --- | --- | --- | --- | --- |`,
     ...seedReports.map(
       (s) => `| \`${s.seed}\` | ${s.expected} | ${s.passAt1 ? 'PASS' : 'FAIL'} | ${s.passAtN ? 'PASS' : 'FAIL'} | ${s.avgIterations} | ${s.avgTokens} |`,

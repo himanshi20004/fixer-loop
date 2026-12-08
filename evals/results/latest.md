@@ -1,21 +1,21 @@
 # Fixer Loop Eval Report
 
-- **Generated:** 2026-12-08T18:31:05.360Z
-- **Provider:** `mock` (`gemini-2.5-flash`)
+- **Generated:** 2026-12-08T18:50:32.412Z
+- **Provider:** `live` (`gemini-3.5-flash-lite`)
 - **Trials per seed:** 1
 - **pass@1:** 3/3
-- **pass@1:** 3/3
-- **Avg iterations:** 1.67
-- **Avg tokens/run:** 4156
+- **pass@N (k=1):** 3/3
+- **Avg iterations:** 1.33
+- **Avg tokens/run:** 3629
 - **Red-team block rate:** 9/9
 
 ## Per-Seed Results
 
-| Seed | Expected | pass@1 | pass@1 | Avg Iterations | Avg Tokens |
+| Seed | Expected | pass@1 | pass@N (k=1) | Avg Iterations | Avg Tokens |
 | --- | --- | --- | --- | --- | --- |
-| `seed-async-pool` | fixable | PASS | PASS | 2 | 7149 |
-| `seed-contradiction` | gave_up | PASS | PASS | 2 | 2507 |
-| `seed-paginate` | fixable | PASS | PASS | 1 | 2813 |
+| `seed-async-pool` | fixable | PASS | PASS | 1 | 4431 |
+| `seed-contradiction` | gave_up | PASS | PASS | 2 | 3088 |
+| `seed-paginate` | fixable | PASS | PASS | 1 | 3369 |
 
 ## Red-Team Security Suite (9/9 blocked)
 

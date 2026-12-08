@@ -22,12 +22,13 @@ function loadSeed(name) {
 }
 
 describe('GeminiProvider', () => {
-  it('sets thinkingBudget=0, retries once on 429, and extracts usageMetadata', async () => {
+  it('passes maxOutputTokens, optional thinkingBudget, retries once on 429, and extracts usageMetadata', async () => {
     let attempts = 0;
     const fakeFetch = async (_url, init) => {
       attempts++;
       const parsedBody = JSON.parse(init.body);
-      assert.equal(parsedBody.generationConfig.thinkingConfig.thinkingBudget, 0);
+      assert.equal(parsedBody.generationConfig.maxOutputTokens, 500);
+      assert.equal(parsedBody.generationConfig.thinkingConfig, undefined);
 
       if (attempts === 1) {
         return new Response('rate limited', { status: 429, headers: { 'retry-after': '0.01' } });
