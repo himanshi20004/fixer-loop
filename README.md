@@ -4,6 +4,8 @@ A bounded, self-healing CI agent: failing tests in, verified minimal unified dif
 
 Built in plain **JavaScript (ESM) on Node 22 LTS** with a single runtime dependency (`diff`), `node:http` + Server-Sent Events (SSE), and a static vanilla-JS UI designed to run within Render's 512 MB free tier.
 
+- **Live Demo:** https://fixer-loop.onrender.com (Health check: https://fixer-loop.onrender.com/healthz)
+
 ---
 
 ## Architecture
