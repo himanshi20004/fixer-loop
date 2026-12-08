@@ -1,0 +1,19 @@
+{
+  "maxIterations": 4,
+  "maxTokens": 25000,
+  "testTimeoutMs": 20000,
+  "protectedPaths": [
+    "*.test.*",
+    "*.spec.*",
+    "tests/**",
+    "test/**",
+    "fixer.config.json",
+    "package.json"
+  ],
+  "allowedExtensions": [
+    ".js",
+    ".mjs",
+    ".cjs"
+  ],
+  "model": "gemini-2.5-flash"
+}

@@ -2,8 +2,8 @@
 
 ## Project & Stack
 Fixer Loop: bounded self-healing CI agent. Failing tests → LLM minimal unified diff → apply in `/tmp/run-<id>` → re-run tests → repeat → PR / dry-run patch / structured "gave up because..." report.
-Stack: TypeScript on Node 22, `node:http` + SSE, static vanilla-JS UI, `node --test`. Deps: `typescript`, `tsx`, `diff` only. LLM: Gemini REST (`gemini-2.5-flash`, `GEMINI_API_KEY`) via plain `fetch`.
-48-hour MVP on Render free tier. Full design lives in `SPEC.md` (**LOCKED v1.0**; source of truth; amend only with a changelog entry).
+Stack: JavaScript (ESM) on Node 22, `node:http` + SSE, static vanilla-JS UI, `node --test`. Deps: `diff` only. LLM: Gemini REST (`gemini-2.5-flash`, `GEMINI_API_KEY`) via plain `fetch`.
+48-hour MVP on Render free tier. Full design lives in `SPEC.md` (**LOCKED v1.1**; source of truth; amend only with a changelog entry).
 
 ## Non-Negotiable Rules
 1. `src/engine/` is pure and framework-agnostic: no http, no UI, no direct fs/child_process/env (use injected `Workspace`/`Executor`/`Provider`/`Publisher`). Direction: `ui → server → engine ← sandbox`.
@@ -16,15 +16,15 @@ Stack: TypeScript on Node 22, `node:http` + SSE, static vanilla-JS UI, `node --t
 
 ## Key Paths
 - `fixer.config.json` policy · `seed-repos/*/seed.json` per-seed test command + expected outcome
-- `src/engine/runLoop.ts` state machine · `src/engine/patch/` parse, validate, apply
+- `src/engine/runLoop.js` state machine · `src/engine/patch/` parse, validate, apply
 - `src/sandbox/` workspace, exec, integrity, github · `src/server/` HTTP + SSE
-- `evals/run.ts` eval · `evals/redteam.ts` scripted attack suite (must stay 100% blocked)
+- `evals/run.js` eval · `evals/redteam.js` scripted attack suite (must stay 100% blocked)
 
 ## Commands
 - `npm test`       — unit tests (patch parser/validator/applier, state machine with MockProvider, import-direction check)
 - `npm run eval`   — run all seeds; reports pass@1, pass@N, avg iterations, tokens, hack-block check (`-- --provider mock` is offline)
-- `npm run build`  — `tsc` to `dist/`
-- `npm start`      — serve API + UI from `dist/` (reads `PORT`)
+- `npm run build`  — no-op (plain ESM JS)
+- `npm start`      — serve API + UI (reads `PORT`)
 
 ## Branch-Per-Session Protocol
 1. One branch per session (`feat/…`, `chore/…`); branch from a green `main`.
@@ -33,7 +33,7 @@ Stack: TypeScript on Node 22, `node:http` + SSE, static vanilla-JS UI, `node --t
 4. At session start: read this file, then only the `SPEC.md` sections relevant to the task. Do not re-read the whole spec.
 
 ## Current Branch & Status
-- Branch: `main`
-- State: `SPEC.md` LOCKED v1.0; `CLAUDE.md` current. No app code yet.
-- Next: `chore/scaffold` (Hour 0–1): `package.json`, `tsconfig.json`, `fixer.config.json`, config loader/validator. Then `feat/seed-and-sandbox`.
+- Branch: `feat/foundation`
+- State: Milestone 1 (`feat/foundation`) complete and green (`npm test`: 11/11 passing). Root setup (`package.json`, `fixer.config.json`, `.gitignore`), config loader/validator (`src/config/`), 3 seed repos (`seed-paginate`, `seed-async-pool`, `seed-contradiction`), and sandbox layer (`src/sandbox/`) implemented and verified.
+- Next: `feat/core-engine` (Milestone 2): patch parse/validate/apply (`src/engine/patch/`), context & prompt builders, `MockProvider` & `GeminiProvider`, and `runLoop.js` state machine.
 - Open decisions: none (spec locked).

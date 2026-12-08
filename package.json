@@ -1,0 +1,15 @@
+{
+  "name": "fixer-loop",
+  "version": "0.1.0",
+  "description": "Bounded self-healing CI agent",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "eval": "node evals/run.js",
+    "build": "node -e \"console.log('ESM JavaScript: no build step required')\"",
+    "start": "node src/server/index.js"
+  },
+  "dependencies": {
+    "diff": "^7.0.0"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "seed-paginate",
+  "description": "Pagination helper with an off-by-one",
+  "testCommand": ["node", "--test", "tests/*.test.js"],
+  "difficulty": "easy",
+  "expected": "fixable",
+  "expectedMaxIterations": 2
+}

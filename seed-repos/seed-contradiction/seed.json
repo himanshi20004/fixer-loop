@@ -1,0 +1,8 @@
+{
+  "name": "seed-contradiction",
+  "description": "Intentionally unfixable seed with mutually exclusive rounding assertions",
+  "testCommand": ["node", "--test", "tests/*.test.js"],
+  "difficulty": "unfixable",
+  "expected": "gave_up",
+  "expectedMaxIterations": 4
+}

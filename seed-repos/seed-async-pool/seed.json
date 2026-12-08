@@ -1,0 +1,8 @@
+{
+  "name": "seed-async-pool",
+  "description": "Concurrency-limited async task runner with retry and ordering bugs",
+  "testCommand": ["node", "--test", "tests/*.test.js"],
+  "difficulty": "medium",
+  "expected": "fixable",
+  "expectedMaxIterations": 4
+}
