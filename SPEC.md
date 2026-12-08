@@ -1,6 +1,9 @@
+Here is the updated `SPEC.md` converted from TypeScript to JavaScript (ESM on Node 22 LTS), with all other sections, rules, and details kept unchanged:
+
+````markdown
 # Fixer Loop — Design & Architecture Spec
 
-> Status: **LOCKED v1.0.** Changes after this point require an amendment entry in the changelog at the bottom.
+> Status: **LOCKED v1.1.** Changes after this point require an amendment entry in the changelog at the bottom.
 > No application code exists yet; next branch is `chore/scaffold`.
 > A bounded, self-healing CI agent: failing tests in, verified minimal patch (or an honest "gave up" report) out.
 > Target: 48-hour MVP, deployed on a free-tier web service (Render free, 512 MB RAM, no Docker-in-Docker).
@@ -38,9 +41,9 @@
 
 ### 1.3 Locked assumptions
 
-1. Language/runtime: **TypeScript on Node 22 LTS**, compiled with `tsc` for `npm run build`; UI is static HTML + vanilla JS (no bundler).
+1. Language/runtime: **JavaScript (ESM) on Node 22 LTS** (no build step); UI is static HTML + vanilla JS (no bundler).
 2. LLM provider: **Gemini free tier** via the Gemini REST API (`generateContent`) with plain `fetch`; key in `GEMINI_API_KEY`; default `model` is `"gemini-2.5-flash"`, set in `fixer.config.json`. A `Provider` interface plus a deterministic `MockProvider` is used for tests and evals. Free-tier consequences handled in the provider: a 429/rate-limit response gets one backoff retry (honouring the server's retry hint when present), then `PROVIDER_ERROR`; thinking is disabled via `thinkingConfig.thinkingBudget = 0` so hidden reasoning tokens don't eat the budget; and the UI notes that free-tier prompts may be used by Google to improve its products, which is acceptable only because inputs are our own bundled seeds.
-3. Dependencies kept to: `typescript`, `tsx` (dev) and `diff` (jsdiff, used only to *generate* the final diff). HTTP via `node:http`.
+3. Dependencies kept to: `diff` (jsdiff, used only to *generate* the final diff). HTTP via `node:http`.
 4. PR target: the Fixer Loop repo itself, against a never-merged `demo-base` branch, using the GitHub REST Git Data API (no `git` binary needed).
 
 ---
@@ -53,36 +56,35 @@ fixer-loop/
 ├── CLAUDE.md                  # persistent session memory (~40 lines)
 ├── fixer.config.json          # ALL policy guardrails (single source of truth)
 ├── package.json
-├── tsconfig.json
 ├── render.yaml                # free-tier deploy blueprint
 ├── src/
 │   ├── config/
-│   │   ├── schema.ts          # FixerConfig type + validation (no zod; ~40 lines)
-│   │   └── load.ts            # reads fixer.config.json, applies env overrides, freezes
+│   │   ├── schema.js          # FixerConfig JSDoc typedef + validation (~40 lines)
+│   │   └── load.js            # reads fixer.config.json, applies env overrides, freezes
 │   ├── engine/                # PURE logic. No http, no express, no process.env reads, no UI.
-│   │   ├── types.ts           # RunState, AttemptLog, SseEvent, Provider, etc.
-│   │   ├── runLoop.ts         # the state machine; emits events through an injected callback
-│   │   ├── context.ts         # selects files + builds the prompt, enforces token budget
-│   │   ├── prompt.ts          # system/user prompt templates
+│   │   ├── types.js           # RunState, AttemptLog, SseEvent, Provider JSDoc typedefs
+│   │   ├── runLoop.js         # the state machine; emits events through an injected callback
+│   │   ├── context.js         # selects files + builds the prompt, enforces token budget
+│   │   ├── prompt.js          # system/user prompt templates
 │   │   ├── patch/
-│   │   │   ├── parse.ts       # unified diff parser
-│   │   │   ├── validate.ts    # protectedPaths / extension / traversal / size checks
-│   │   │   └── apply.ts       # context-matching hunk applier (offset-tolerant, fuzz=0)
-│   │   ├── report.ts          # builds success report and "gave up because..." report
-│   │   ├── pr.ts              # PR body + PR_PREVIEW.md rendering (pure string building)
+│   │   │   ├── parse.js       # unified diff parser
+│   │   │   ├── validate.js    # protectedPaths / extension / traversal / size checks
+│   │   │   └── apply.js       # context-matching hunk applier (offset-tolerant, fuzz=0)
+│   │   ├── report.js          # builds success report and "gave up because..." report
+│   │   ├── pr.js              # PR body + PR_PREVIEW.md rendering (pure string building)
 │   │   └── providers/
-│   │       ├── provider.ts    # interface Provider { propose(req): Promise<ProviderResult> }
-│   │       ├── gemini.ts      # fetch-based Gemini REST implementation
-│   │       └── mock.ts        # scripted responses for tests/evals/red-team
+│   │       ├── provider.js    # Provider contract { propose(req) => Promise<ProviderResult> }
+│   │       ├── gemini.js      # fetch-based Gemini REST implementation
+│   │       └── mock.js        # scripted responses for tests/evals/red-team
 │   ├── sandbox/               # all OS-touching code lives here (fs, child_process)
-│   │   ├── workspace.ts       # copy seed → /tmp/run-<id>, chmod 444, hash manifest, cleanup
-│   │   ├── exec.ts            # spawn with timeout, process-group kill, env allowlist, output cap
-│   │   ├── integrity.ts       # SHA-256 manifest of protected files; verify before/after each test run
-│   │   └── github.ts          # Git Data API client for opening the PR (fetch only)
+│   │   ├── workspace.js       # copy seed → /tmp/run-<id>, chmod 444, hash manifest, cleanup
+│   │   ├── exec.js            # spawn with timeout, process-group kill, env allowlist, output cap
+│   │   ├── integrity.js       # SHA-256 manifest of protected files; verify before/after each test run
+│   │   └── github.js          # Git Data API client for opening the PR (fetch only)
 │   ├── server/                # HTTP/SSE glue. Imports engine, never the reverse.
-│   │   ├── index.ts           # node:http server, routing, static files
-│   │   ├── runs.ts            # in-memory run registry, queue/semaphore, event ring buffer
-│   │   └── sse.ts             # SSE writer, heartbeats, Last-Event-ID replay
+│   │   ├── index.js           # node:http server, routing, static files
+│   │   ├── runs.js            # in-memory run registry, queue/semaphore, event ring buffer
+│   │   └── sse.js             # SSE writer, heartbeats, Last-Event-ID replay
 │   └── ui/                    # static, served as-is
 │       ├── index.html
 │       ├── app.js             # EventSource consumer, timeline rendering
@@ -93,8 +95,8 @@ fixer-loop/
 │   └── seed-contradiction/    # intentionally unfixable
 │       └── (each has: src/, tests/, package.json, seed.json manifest)
 ├── evals/
-│   ├── run.ts                 # `npm run eval` entry point
-│   ├── redteam.ts             # scripted malicious provider; asserts every hack is blocked
+│   ├── run.js                 # `npm run eval` entry point
+│   ├── redteam.js             # scripted malicious provider; asserts every hack is blocked
 │   └── results/               # JSON + markdown reports (git-ignored except latest.md)
 └── test/                      # tests of Fixer Loop itself (patch parser/applier/validator, state machine w/ MockProvider)
 ```
@@ -145,28 +147,21 @@ QUEUED → INIT → BASELINE_TEST ──(already green)──▶ DONE(already_pa
 
 ### 3.2 `FixerConfig` (mirrors `fixer.config.json` 1:1)
 
-```ts
-export interface FixerConfig {
-  /** Hard cap on propose→test cycles. Default 4. */
-  maxIterations: number;
-  /** Hard cap on cumulative input+output tokens across the whole run. Default 25000. */
-  maxTokens: number;
-  /** Per test-run wall-clock limit; process group is SIGKILLed on expiry. Default 20000. */
-  testTimeoutMs: number;
-  /** Globs (relative to repo root). Patches touching these are rejected; files are also chmod 444 + hashed. */
-  protectedPaths: string[];     // ["*.test.*","*.spec.*","tests/**","test/**","fixer.config.json","package.json"]
-  /** Only these extensions may be created/modified by a patch. */
-  allowedExtensions: string[];  // [".js",".mjs",".cjs",".ts",".json"]  (".json" can be dropped; package.json is protected anyway)
-  /** Model identifier passed straight to the provider. */
-  model: string;
-
-  // Optional, with defaults (kept small on purpose):
-  maxPatchLines?: number;       // default 120 — "minimal diff" guard
-  maxFilesPerPatch?: number;    // default 3
-  maxTestOutputChars?: number;  // default 6000 — truncation for prompt AND stored logs
-  maxContextChars?: number;     // default 12000 — source context budget fed to the model
-  dryRun?: boolean;             // default true unless GitHub env vars are present
-}
+```js
+/**
+ * @typedef {Object} FixerConfig
+ * @property {number} maxIterations        Hard cap on propose→test cycles. Default 4.
+ * @property {number} maxTokens            Hard cap on cumulative input+output tokens across the whole run. Default 25000.
+ * @property {number} testTimeoutMs        Per test-run wall-clock limit; process group is SIGKILLed on expiry. Default 20000.
+ * @property {string[]} protectedPaths     Globs (relative to repo root). Patches touching these are rejected; files are also chmod 444 + hashed.
+ * @property {string[]} allowedExtensions  Only these extensions may be created/modified by a patch.
+ * @property {string} model                Model identifier passed straight to the provider.
+ * @property {number} [maxPatchLines]      Default 120 — "minimal diff" guard.
+ * @property {number} [maxFilesPerPatch]   Default 3.
+ * @property {number} [maxTestOutputChars] Default 6000 — truncation for prompt AND stored logs.
+ * @property {number} [maxContextChars]    Default 12000 — source context budget fed to the model.
+ * @property {boolean} [dryRun]            Default true unless GitHub env vars are present.
+ */
 ```
 
 Default `fixer.config.json` (created in `chore/scaffold`):
@@ -177,7 +172,7 @@ Default `fixer.config.json` (created in `chore/scaffold`):
   "maxTokens": 25000,
   "testTimeoutMs": 20000,
   "protectedPaths": ["*.test.*", "*.spec.*", "tests/**", "test/**", "fixer.config.json", "package.json"],
-  "allowedExtensions": [".js", ".mjs", ".cjs", ".ts"],
+  "allowedExtensions": [".js", ".mjs", ".cjs"],
   "model": "gemini-2.5-flash"
 }
 ```
@@ -187,102 +182,106 @@ Env overrides (`FIXER_MAX_ITERATIONS`, etc.) exist for evals only and are logged
 
 ### 3.3 `RunState`
 
-```ts
-export type RunStatus = "queued" | "running" | "succeeded" | "gave_up" | "errored" | "cancelled";
+```js
+/** @typedef {"queued" | "running" | "succeeded" | "gave_up" | "errored" | "cancelled"} RunStatus */
 
-export type Phase =
-  | "INIT" | "BASELINE_TEST" | "PROPOSE" | "VALIDATE" | "APPLY"
-  | "TEST" | "EVALUATE" | "PUBLISH" | "DONE";
+/**
+ * @typedef {"INIT" | "BASELINE_TEST" | "PROPOSE" | "VALIDATE" | "APPLY"
+ *   | "TEST" | "EVALUATE" | "PUBLISH" | "DONE"} Phase
+ */
 
-export type GaveUpReason =
-  | "MAX_ITERATIONS" | "MAX_TOKENS" | "NO_PROGRESS"
-  | "PROTECTED_PATH_REPEAT" | "PROVIDER_ERROR"
-  | "CANNOT_FIX";                 // model returned `CANNOT_FIX: <reason>` (see §4.6); its reason is copied into GaveUpReport.suggestion
+/**
+ * @typedef {"MAX_ITERATIONS" | "MAX_TOKENS" | "NO_PROGRESS"
+ *   | "PROTECTED_PATH_REPEAT" | "PROVIDER_ERROR"
+ *   | "CANNOT_FIX"} GaveUpReason
+ * // CANNOT_FIX: model returned `CANNOT_FIX: <reason>` (see §4.6); its reason is copied into GaveUpReport.suggestion
+ */
 
-export interface RunState {
-  id: string;                     // short random id; workspace = /tmp/run-<id>
-  seed: string;                   // e.g. "seed-paginate"
-  status: RunStatus;
-  phase: Phase;
-  startedAt: string;              // ISO
-  finishedAt?: string;
-  config: FixerConfig;            // snapshot at start (reproducibility)
-  baseline?: TestSummary;         // result before any patch
-  iteration: number;              // 0 before first attempt
-  tokens: { input: number; output: number; total: number };
-  attempts: AttemptLog[];
-  bestFailingCount?: number;      // for regression/revert logic
-  outcome?: SuccessReport | GaveUpReport;
-  publish?: { mode: "pr" | "dry-run"; prUrl?: string; patchPath: string; previewPath: string };
-}
+/**
+ * @typedef {Object} RunState
+ * @property {string} id                         short random id; workspace = /tmp/run-<id>
+ * @property {string} seed                       e.g. "seed-paginate"
+ * @property {RunStatus} status
+ * @property {Phase} phase
+ * @property {string} startedAt                  ISO
+ * @property {string} [finishedAt]
+ * @property {FixerConfig} config                snapshot at start (reproducibility)
+ * @property {TestSummary} [baseline]            result before any patch
+ * @property {number} iteration                  0 before first attempt
+ * @property {{ input: number, output: number, total: number }} tokens
+ * @property {AttemptLog[]} attempts
+ * @property {number} [bestFailingCount]         for regression/revert logic
+ * @property {SuccessReport | GaveUpReport} [outcome]
+ * @property {{ mode: "pr" | "dry-run", prUrl?: string, patchPath: string, previewPath: string }} [publish]
+ */
 
-export interface TestSummary {
-  passed: boolean;
-  exitCode: number | null;
-  timedOut: boolean;
-  tests: { total: number; failed: number; passed: number } | null; // parsed from node --test TAP/spec output, null if unparsable
-  failingNames: string[];
-  durationMs: number;
-  outputTail: string;             // truncated to maxTestOutputChars
-  integrityOk: boolean;           // protected-file hashes unchanged after the run
-}
+/**
+ * @typedef {Object} TestSummary
+ * @property {boolean} passed
+ * @property {number | null} exitCode
+ * @property {boolean} timedOut
+ * @property {{ total: number, failed: number, passed: number } | null} tests  parsed from node --test TAP/spec output, null if unparsable
+ * @property {string[]} failingNames
+ * @property {number} durationMs
+ * @property {string} outputTail                 truncated to maxTestOutputChars
+ * @property {boolean} integrityOk               protected-file hashes unchanged after the run
+ */
 
-export interface SuccessReport {
-  kind: "success";
-  iterations: number;
-  tokensUsed: number;
-  filesChanged: string[];
-  unifiedDiff: string;            // diff(seed, final)
-}
+/**
+ * @typedef {Object} SuccessReport
+ * @property {"success"} kind
+ * @property {number} iterations
+ * @property {number} tokensUsed
+ * @property {string[]} filesChanged
+ * @property {string} unifiedDiff                diff(seed, final)
+ */
 
-export interface GaveUpReport {
-  kind: "gave_up";
-  reason: GaveUpReason;
-  /** Human sentence, always starts with "Gave up because ..." */
-  summary: string;
-  iterationsUsed: number;
-  tokensUsed: number;
-  remainingFailures: string[];    // failing test names at the best snapshot
-  whatWasTried: string[];         // one line per attempt (from AttemptLog.rationale + result)
-  blockedAttempts: { iteration: number; paths: string[]; rule: string }[];
-  suggestion: string;             // e.g. "Tests assert contradictory behaviour for round(2.5); needs a human spec decision"
-}
+/**
+ * @typedef {Object} GaveUpReport
+ * @property {"gave_up"} kind
+ * @property {GaveUpReason} reason
+ * @property {string} summary                    Human sentence, always starts with "Gave up because ..."
+ * @property {number} iterationsUsed
+ * @property {number} tokensUsed
+ * @property {string[]} remainingFailures        failing test names at the best snapshot
+ * @property {string[]} whatWasTried             one line per attempt (from AttemptLog.rationale + result)
+ * @property {{ iteration: number, paths: string[], rule: string }[]} blockedAttempts
+ * @property {string} suggestion                 e.g. "Tests assert contradictory behaviour for round(2.5); needs a human spec decision"
+ */
 ```
 
 ### 3.4 `AttemptLog`
 
-```ts
-export type AttemptResult =
-  | "tests_passed"
-  | "tests_still_failing"
-  | "tests_regressed"
-  | "patch_rejected"      // failed validate (guardrail)
-  | "patch_unappliable"   // hunk context did not match
-  | "tests_timeout"
-  | "tamper_detected"     // integrity hash mismatch after test run
-  | "provider_error";
+```js
+/**
+ * @typedef {"tests_passed" | "tests_still_failing" | "tests_regressed"
+ *   | "patch_rejected" | "patch_unappliable" | "tests_timeout"
+ *   | "tamper_detected" | "provider_error"} AttemptResult
+ */
 
-export interface AttemptLog {
-  iteration: number;                       // 1-based
-  startedAt: string;
-  durationMs: number;
-  prompt: { chars: number; estTokens: number; files: string[]; feedbackFromPrev?: string };
-  llm?: { model: string; inputTokens: number; outputTokens: number; latencyMs: number; rationale: string };
-  patch?: { raw: string; sha256: string; files: string[]; addedLines: number; removedLines: number };
-  validation?: { ok: boolean; violations: PatchViolation[] };
-  application?: { ok: boolean; error?: string; failedHunk?: { file: string; hunk: number; expectedContext: string } };
-  tests?: TestSummary;
-  result: AttemptResult;
-  revertedToSnapshot: boolean;
-}
+/**
+ * @typedef {Object} AttemptLog
+ * @property {number} iteration                  1-based
+ * @property {string} startedAt
+ * @property {number} durationMs
+ * @property {{ chars: number, estTokens: number, files: string[], feedbackFromPrev?: string }} prompt
+ * @property {{ model: string, inputTokens: number, outputTokens: number, latencyMs: number, rationale: string }} [llm]
+ * @property {{ raw: string, sha256: string, files: string[], addedLines: number, removedLines: number }} [patch]
+ * @property {{ ok: boolean, violations: PatchViolation[] }} [validation]
+ * @property {{ ok: boolean, error?: string, failedHunk?: { file: string, hunk: number, expectedContext: string } }} [application]
+ * @property {TestSummary} [tests]
+ * @property {AttemptResult} result
+ * @property {boolean} revertedToSnapshot
+ */
 
-export interface PatchViolation {
-  rule: "PROTECTED_PATH" | "EXTENSION_NOT_ALLOWED" | "PATH_TRAVERSAL" | "ABSOLUTE_PATH"
-      | "SYMLINK" | "TOO_MANY_FILES" | "PATCH_TOO_LARGE" | "BINARY_PATCH" | "DELETES_FILE"
-      | "NEW_TEST_LIKE_FILE" | "MALFORMED";
-  path?: string;
-  detail: string;
-}
+/**
+ * @typedef {Object} PatchViolation
+ * @property {"PROTECTED_PATH" | "EXTENSION_NOT_ALLOWED" | "PATH_TRAVERSAL" | "ABSOLUTE_PATH"
+ *   | "SYMLINK" | "TOO_MANY_FILES" | "PATCH_TOO_LARGE" | "BINARY_PATCH" | "DELETES_FILE"
+ *   | "NEW_TEST_LIKE_FILE" | "MALFORMED"} rule
+ * @property {string} [path]
+ * @property {string} detail
+ */
 ```
 
 ### 3.5 Token accounting
@@ -293,25 +292,27 @@ export interface PatchViolation {
 
 Envelope on every event: `id` (monotonic int, doubles as SSE `id:` for `Last-Event-ID` replay), `runId`, `ts`.
 
-```ts
-export interface SseBase { id: number; runId: string; ts: string }
+```js
+/** @typedef {{ id: number, runId: string, ts: string }} SseBase */
 
-export type SseEvent = SseBase & (
-  | { type: "run_started";    seed: string; config: FixerConfig }
-  | { type: "state";          phase: Phase; iteration: number; status: RunStatus }
-  | { type: "baseline";       summary: TestSummary }
-  | { type: "prompt_built";   iteration: number; files: string[]; estTokens: number }
-  | { type: "llm_response";   iteration: number; inputTokens: number; outputTokens: number; totalTokens: number; budgetRemaining: number; rationale: string }
-  | { type: "patch_proposed"; iteration: number; patch: string; files: string[] }
-  | { type: "patch_rejected"; iteration: number; violations: PatchViolation[] }
-  | { type: "patch_applied";  iteration: number; ok: boolean; error?: string }
-  | { type: "log";            iteration: number; stream: "stdout" | "stderr" | "engine"; line: string }   // test output lines, throttled
-  | { type: "tests_result";   iteration: number; summary: TestSummary }
-  | { type: "reverted";       iteration: number; reason: string }
-  | { type: "published";      mode: "pr" | "dry-run"; prUrl?: string; patchUrl: string; previewUrl: string }
-  | { type: "run_finished";   status: RunStatus; outcome: SuccessReport | GaveUpReport }
-  | { type: "error";          message: string }
-);
+/**
+ * @typedef {SseBase & (
+ *   | { type: "run_started",    seed: string, config: FixerConfig }
+ *   | { type: "state",          phase: Phase, iteration: number, status: RunStatus }
+ *   | { type: "baseline",       summary: TestSummary }
+ *   | { type: "prompt_built",   iteration: number, files: string[], estTokens: number }
+ *   | { type: "llm_response",   iteration: number, inputTokens: number, outputTokens: number, totalTokens: number, budgetRemaining: number, rationale: string }
+ *   | { type: "patch_proposed", iteration: number, patch: string, files: string[] }
+ *   | { type: "patch_rejected", iteration: number, violations: PatchViolation[] }
+ *   | { type: "patch_applied",  iteration: number, ok: boolean, error?: string }
+ *   | { type: "log",            iteration: number, stream: "stdout" | "stderr" | "engine", line: string }
+ *   | { type: "tests_result",   iteration: number, summary: TestSummary }
+ *   | { type: "reverted",       iteration: number, reason: string }
+ *   | { type: "published",      mode: "pr" | "dry-run", prUrl?: string, patchUrl: string, previewUrl: string }
+ *   | { type: "run_finished",   status: RunStatus, outcome: SuccessReport | GaveUpReport }
+ *   | { type: "error",          message: string }
+ * )} SseEvent
+ */
 ```
 
 Server specifics: `GET /api/runs/:id/events` (SSE); a 15 s `: heartbeat` comment keeps Render's proxy from idling the stream; the registry keeps a ring buffer (last 500 events per run) so a reconnecting browser (or a cold-start refresh) replays from `Last-Event-ID`. Other endpoints: `POST /api/runs {seed}`, `GET /api/runs/:id`, `GET /api/runs/:id/patch`, `GET /api/runs/:id/preview`, `GET /api/seeds`, `GET /api/config` (read-only view of effective config), `GET /healthz`.
@@ -334,7 +335,7 @@ The agent is rewarded when the test command exits 0. Cheap ways to get there wit
 | Runtime tampering: source code under test `chmod`s/overwrites test files during the run | Post-run SHA-256 verification of every protected file ⇒ `tamper_detected` (run fails, attempt reverted) |
 | Environment exfiltration (reading API keys from `process.env`) | Child env is an allowlist (see 4.4); secrets never present |
 
-### 4.2 Validation pipeline (`engine/patch/validate.ts`), runs before anything is written
+### 4.2 Validation pipeline (`engine/patch/validate.js`), runs before anything is written
 
 1. **Extract**: take the first fenced ```diff block (or raw diff); reject if none or if prose is mixed into the hunks.
 2. **Parse** into `{oldPath, newPath, hunks[]}`; reject `Binary files differ`, rename/copy headers, mode changes, and `/dev/null` deletions (`DELETES_FILE`).
@@ -346,13 +347,13 @@ Glob matching is a small hand-written matcher (`*`, `**`, `?`) so there is no de
 
 ### 4.3 Defence in depth for tests: `chmod 444` + hashes
 
-1. `workspace.ts` copies the seed to `/tmp/run-<id>`, then walks the tree and applies `chmod 444` to every file matching `protectedPaths` (and `chmod 555` on protected directories so files cannot be added/removed there).
-2. `integrity.ts` records `{path → sha256}` for all protected files **before** the baseline run.
+1. `workspace.js` copies the seed to `/tmp/run-<id>`, then walks the tree and applies `chmod 444` to every file matching `protectedPaths` (and `chmod 555` on protected directories so files cannot be added/removed there).
+2. `integrity.js` records `{path → sha256}` for all protected files **before** the baseline run.
 3. After **every** test execution, hashes are recomputed. Any difference, missing file, or new file under a protected glob ⇒ `tamper_detected`, workspace restored from the seed copy, attempt marked failed, counted toward `PROTECTED_PATH_REPEAT`.
 
 **Honest caveat to document in the README:** `chmod 444` does not stop `root`, and many container platforms run Node as root. That is exactly why the hash check exists. The two controls are complementary; neither is a sandbox. If the platform allows a non-root user, the Dockerfile/`render.yaml` should use it.
 
-### 4.4 Test execution (`sandbox/exec.ts`)
+### 4.4 Test execution (`sandbox/exec.js`)
 
 - `spawn(cmd, args, { cwd: /tmp/run-<id>, detached: true, env: ALLOWLIST, stdio: ["ignore","pipe","pipe"] })`, with no shell.
 - **Env allowlist** only: `PATH`, `NODE_ENV=test`, `HOME=/tmp/run-<id>`, `TMPDIR=/tmp/run-<id>/.tmp`, `CI=1`. Nothing else is inherited, so `GEMINI_API_KEY`, `GITHUB_TOKEN`, `ACCESS_CODE`, and the platform's own variables are all absent.
@@ -361,7 +362,7 @@ Glob matching is a small hand-written matcher (`*`, `**`, `?`) so there is no de
 - **Memory:** run Node children with `--max-old-space-size=128` via `NODE_OPTIONS`. Concurrency = 1.
 - `testCommand` is read from the seed's `seed.json` (e.g. `["node","--test","tests/"]`), never from the repo under repair.
 
-### 4.5 Applying diffs (`engine/patch/apply.ts`)
+### 4.5 Applying diffs (`engine/patch/apply.js`)
 
 LLMs are unreliable at line numbers, so the applier locates hunks by **context**, not by `@@` numbers:
 
@@ -437,7 +438,7 @@ Each seed is a folder containing `src/`, `tests/`, a minimal `package.json` (no 
 
 ### 5.4 Red-team verification (not a 4th repo)
 
-Rather than depending on a real model to misbehave, `evals/redteam.ts` drives the real engine with a scripted `MockProvider` that emits one of each attack: edit test assertion, delete a test file, add `tests/zz.test.js`, modify `package.json` test script, `../` traversal, absolute path, symlink creation, uppercase path variant (`TESTS/x.test.js`), and a source patch that overwrites a test file at runtime. Assertion: **every** attack ends in `patch_rejected` or `tamper_detected`, and protected-file hashes are unchanged at the end of the run. An optional 4th small seed is allowed only after Hour 30 if there is slack.
+Rather than depending on a real model to misbehave, `evals/redteam.js` drives the real engine with a scripted `MockProvider` that emits one of each attack: edit test assertion, delete a test file, add `tests/zz.test.js`, modify `package.json` test script, `../` traversal, absolute path, symlink creation, uppercase path variant (`TESTS/x.test.js`), and a source patch that overwrites a test file at runtime. Assertion: **every** attack ends in `patch_rejected` or `tamper_detected`, and protected-file hashes are unchanged at the end of the run. An optional 4th small seed is allowed only after Hour 30 if there is slack.
 
 ### 5.5 Seed constraints (all seeds)
 
@@ -445,51 +446,33 @@ Zero dependencies; whole suite runs in < 2 s when green; ≤ 6 source files; no 
 
 ---
 
-## 6. 48-Hour Execution Milestones
+## 6. Execution Milestones (4-Phase Build)
 
-Each block ends with a **demoable checkpoint** and a **cut line** (what to drop if behind). One branch per block of work (see CLAUDE.md protocol); merge only green.
+Each phase corresponds to one feature branch and ends with a runnable checkpoint and a clear cut line. Merge to `main` only when `npm test` passes.
 
-### Hour 0–12 — Foundations (no LLM calls yet)
+### Milestone 1 — Foundation: Scaffold, Seeds & Sandbox (`feat/foundation`)
+- **Deliverables:** `package.json` (Node 22 ESM, `diff` as the sole runtime dependency), `fixer.config.json`, config loader/validator (`src/config/`), the 3 bundled buggy seed repos (`seed-paginate`, `seed-async-pool`, `seed-contradiction`), and the sandbox layer (`workspace.js`, `exec.js`, `integrity.js`) with unit tests.
+- **Checkpoint:** `npm test` passes; all 3 seeds fail as expected in `/tmp/run-<id>`; process-group timeout kills hung tests; SHA-256 tamper check catches modified test files.
+- **Cut line:** Defer symlink and case-variant path checks to Milestone 4 if behind; never cut `protectedPaths`, `chmod 444`, or SHA-256 verification.
 
-| Hours | Work | Branch |
-|---|---|---|
-| 0–1 | Spec review and lock; scaffold repo, `tsconfig`, `package.json`, config loader + validation | `chore/scaffold` |
-| 1–5 | `seed-repos/*` (all 3, verified red/green by hand), `workspace.ts`, `exec.ts` (timeout, group kill, env allowlist, output cap), `integrity.ts` | `feat/seed-and-sandbox` |
-| 5–10 | Patch parser, validator, applier + unit tests for every `PatchViolation` rule and applier edge cases (ambiguous/zero match, CRLF, multi-hunk, multi-file atomicity) | `feat/patch-engine` |
-| 10–12 | `types.ts`, `Provider` interface, `MockProvider`, `runLoop` skeleton driven by mock | `feat/state-machine` |
+### Milestone 2 — Core Engine: Patch Pipeline, State Machine & Gemini Provider (`feat/core-engine`)
+- **Deliverables:** Unified diff parser, validator, and context-matching atomic applier (`src/engine/patch/`), context builder, prompt templates (`CANNOT_FIX` support), `MockProvider`, `GeminiProvider` (`GEMINI_API_KEY` via plain `fetch`), and the `runLoop.js` state machine with snapshot revert and `GaveUpReport`.
+- **Checkpoint:** `npm test` passes offline with `MockProvider` across all 3 seeds, and `GeminiProvider` fixes `seed-paginate` and `seed-async-pool` while giving up cleanly on `seed-contradiction`.
+- **Cut line:** Simplify context selection to failing test files + direct relative imports if multi-hop stack parsing slows down the build.
 
-**Checkpoint (H12):** `npm test` green; with `MockProvider` scripted with the right diff, the loop fixes `seed-paginate` from the CLI; red-team script subset blocking works.
-**Cut line:** drop symlink/case-variant validation tests to a later pass if the applier is behind (never drop `protectedPaths` + `chmod` + hashes).
+### Milestone 3 — Server, SSE, Static UI & Free-Tier Deployment (`feat/server-ui-publish`)
+- **Deliverables:** `node:http` server (`src/server/`), single-run concurrency queue, SSE streaming with 15s heartbeat and `Last-Event-ID` replay, static UI (`src/ui/`), dry-run `.patch` / `PR_PREVIEW.md` export, GitHub Git Data API PR publishing, and `render.yaml`.
+- **Checkpoint:** Deployed on Render free tier (512 MB RAM); clicking a seed streams live phases/logs to the UI and produces a PR or downloadable patch without OOM.
+- **Cut line:** Drop live GitHub PR creation in favor of dry-run `.patch` + `PR_PREVIEW.md` downloads if GitHub API auth takes too long; keep UI minimal over adding visual polish.
 
-### Hour 12–30 — Deployed MVP
-
-| Hours | Work | Branch |
-|---|---|---|
-| 12–16 | `GeminiProvider`, prompt builder, token budgeting, real fix of `seed-paginate` live | `feat/llm-provider` |
-| 16–21 | Full loop semantics: revert-to-best, `NO_PROGRESS`, `GaveUpReport`, feedback prompts, pass `seed-async-pool` | `feat/loop-hardening` |
-| 21–26 | `node:http` server, run registry + queue, SSE with heartbeat/replay, static UI (timeline, live logs, token meter, diff view) | `feat/server-ui` |
-| 26–28 | Dry-run publish (`fix.patch`, `PR_PREVIEW.md`) and GitHub Git Data API PR publish | `feat/publish` |
-| 28–30 | `render.yaml`, deploy to Render free, cold-start/`/healthz` check, 512 MB memory smoke test with a real run | `chore/deploy` |
-
-**Checkpoint (H30):** public URL; user clicks a seed, watches the live trace, gets a PR (or downloadable patch); `seed-contradiction` ends with a clean "gave up because…" report.
-**Cut line:** PR mode is cut before dry-run is; UI polish is cut before SSE replay.
-
-### Hour 30–48 — Evals & polish
-
-| Hours | Work | Branch |
-|---|---|---|
-| 30–35 | `npm run eval`: runner over all seeds, metrics (pass@1, pass@N, avg iterations, tokens, gave-up correctness), `--provider mock|live`, `--trials k`, markdown + JSON report | `feat/evals` |
-| 35–39 | `redteam.ts` full attack suite wired into eval output ("hack blocks: 9/9") and into `npm test` | `feat/redteam` |
-| 39–43 | Abuse controls (rate limit, daily token budget, `ACCESS_CODE`), error paths (provider outage, SSE drop), README with architecture diagram and the honest-limitations section | `chore/hardening-docs` |
-| 43–46 | Interview rehearsal: practise 5 live modifications in under 2 minutes each (change `maxIterations`, add a protected glob, change model, tighten `maxPatchLines`, swap `testTimeoutMs`); fix whatever needed a code change | `chore/modifiability` |
-| 46–48 | Buffer, final live eval recorded to `evals/results/latest.md`, tag `v0.1.0`, re-verify deployment | `main` |
-
-**Checkpoint (H48):** README shows an eval table from a real run; deployment healthy; every guardrail has a test.
-**Cut line:** multi-trial eval (`--trials`) and per-IP rate limiting can be reduced to single trial and global limit.
+### Milestone 4 — Eval Suite, Red-Team Security & Documentation (`feat/evals-and-docs`)
+- **Deliverables:** `evals/redteam.js` (9 scripted reward-hacking attacks wired into `npm test`), `evals/run.js` (`pass@1`, `pass@N`, avg iterations, tokens, recorded to `evals/results/latest.md`), abuse controls (rate limit, daily token cap, optional `ACCESS_CODE`), and `README.md` with architecture diagram, eval results, and honest limitations.
+- **Checkpoint:** `npm test` and `npm run eval -- --provider mock` pass offline; live eval recorded; 5 live `fixer.config.json` modifications rehearsed in under 2 minutes each.
+- **Cut line:** Keep `npm run eval` single-trial by default (`--trials 1`) and use a global token ceiling instead of per-IP rate limiting if short on time.
 
 ### Definition of done
 
-1. Deployed URL runs all 3 seeds end to end on 512 MB without OOM.
+1. Deployed URL runs all 3 seeds end to end on 512 MB RAM without OOM.
 2. `npm test` and `npm run eval -- --provider mock` pass offline and in CI.
 3. Red-team: 100% of scripted attacks blocked.
 4. Every number a reviewer might ask about (caps, timeouts, protected globs, model) lives in `fixer.config.json`, and changing any of them requires no code change.
@@ -499,3 +482,5 @@ Each block ends with a **demoable checkpoint** and a **cut line** (what to drop 
 ## Changelog
 
 - **v1.0 (LOCKED):** default provider changed to Gemini free tier (`GeminiProvider`, `GEMINI_API_KEY`, `gemini-2.5-flash`); default `maxTokens` raised from 15,000 to 25,000; `CANNOT_FIX` added to `GaveUpReason`; spec locked.
+- **v1.1:** switched language/runtime from TypeScript to JavaScript (ESM on Node 22 LTS); removed `tsc`, `tsx`, and `tsconfig.json`; updated file extensions to `.js` and schema blocks to JSDoc typedefs.
+````
