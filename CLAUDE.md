@@ -33,7 +33,7 @@ Stack: JavaScript (ESM) on Node 22, `node:http` + SSE, static vanilla-JS UI, `no
 4. At session start: read this file, then only the `SPEC.md` sections relevant to the task. Do not re-read the whole spec.
 
 ## Current Branch & Status
-- Branch: `feat/foundation`
-- State: Milestone 1 (`feat/foundation`) complete and green (`npm test`: 11/11 passing). Root setup (`package.json`, `fixer.config.json`, `.gitignore`), config loader/validator (`src/config/`), 3 seed repos (`seed-paginate`, `seed-async-pool`, `seed-contradiction`), and sandbox layer (`src/sandbox/`) implemented and verified.
-- Next: `feat/core-engine` (Milestone 2): patch parse/validate/apply (`src/engine/patch/`), context & prompt builders, `MockProvider` & `GeminiProvider`, and `runLoop.js` state machine.
+- Branch: `feat/core-engine`
+- State: Milestone 2 (`feat/core-engine`) complete and green (`npm test`: 25/25 passing across 8 suites). Patch pipeline (`parse`, `validate`, `apply`), context/prompt/report builders, `MockProvider` & `GeminiProvider`, `runLoop.js` state machine, and import-direction check implemented and verified.
+- Next: `feat/server-ui-publish` (Milestone 3): `node:http` server, single-run queue, SSE streaming with heartbeat & `Last-Event-ID` replay, static UI, dry-run `.patch` / `PR_PREVIEW.md`, GitHub PR publisher, and `render.yaml`.
 - Open decisions: none (spec locked).

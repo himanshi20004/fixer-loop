@@ -2,8 +2,33 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { createTwoFilesPatch } from 'diff';
 import { isProtectedDir, isProtectedPath, normalizeRelPath } from './glob.js';
 import { buildIntegrityManifest, verifyIntegrityManifest } from './integrity.js';
+
+/**
+ * Walk a directory recursively and return sorted relative file paths (forward slashes).
+ * @param {string} rootDir
+ * @param {string} [currentDir]
+ * @param {string[]} [acc]
+ * @returns {string[]}
+ */
+function listAllFiles(rootDir, currentDir = rootDir, acc = []) {
+  if (!fs.existsSync(currentDir)) return acc;
+  const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.name === '.tmp' || entry.name === 'node_modules' || entry.name === '.git') {
+      continue;
+    }
+    const full = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      listAllFiles(rootDir, full, acc);
+    } else if (entry.isFile()) {
+      acc.push(path.relative(rootDir, full).replaceAll('\\', '/'));
+    }
+  }
+  return acc.sort();
+}
 
 /**
  * Walk a directory and apply chmod 444 to protected files and 555 to protected dirs (post-order).
@@ -103,6 +128,86 @@ export function createWorkspace(seedDir, config, options = {}) {
     dir: workspaceDir,
     seedDir: resolvedSeed,
     manifest,
+
+    readFile(relPath) {
+      return fs.readFileSync(path.resolve(workspaceDir, relPath), 'utf8');
+    },
+
+    writeFile(relPath, content) {
+      const target = path.resolve(workspaceDir, relPath);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content, 'utf8');
+    },
+
+    fileExists(relPath) {
+      return fs.existsSync(path.resolve(workspaceDir, relPath));
+    },
+
+    listFiles() {
+      return listAllFiles(workspaceDir);
+    },
+
+    isSymlink(relPath) {
+      const target = path.resolve(workspaceDir, relPath);
+      if (!fs.existsSync(target)) return false;
+      return fs.lstatSync(target).isSymbolicLink();
+    },
+
+    escapesWorkspace(relPath) {
+      const target = path.resolve(workspaceDir, relPath);
+      const realRoot = fs.realpathSync(workspaceDir);
+      const checkPath = fs.existsSync(target) ? fs.realpathSync(target) : path.resolve(realRoot, relPath);
+      const rel = path.relative(realRoot, checkPath);
+      return rel.startsWith('..') || path.isAbsolute(rel);
+    },
+
+    snapshotFiles(relPaths) {
+      /** @type {Record<string, string | null>} */
+      const snap = {};
+      for (const rel of relPaths) {
+        const target = path.resolve(workspaceDir, rel);
+        snap[rel] = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null;
+      }
+      return snap;
+    },
+
+    restoreSnapshot(snapshot) {
+      for (const [rel, content] of Object.entries(snapshot)) {
+        const target = path.resolve(workspaceDir, rel);
+        if (content === null) {
+          if (fs.existsSync(target)) fs.unlinkSync(target);
+        } else {
+          fs.mkdirSync(path.dirname(target), { recursive: true });
+          fs.writeFileSync(target, content, 'utf8');
+        }
+      }
+    },
+
+    diffFromSeed() {
+      const seedFiles = new Set(listAllFiles(resolvedSeed));
+      const workFiles = new Set(listAllFiles(workspaceDir));
+      const allFiles = [...new Set([...seedFiles, ...workFiles])].sort();
+      const filesChanged = [];
+      const chunks = [];
+
+      for (const rel of allFiles) {
+        const oldText = seedFiles.has(rel)
+          ? fs.readFileSync(path.join(resolvedSeed, rel), 'utf8').replaceAll('\r\n', '\n')
+          : '';
+        const newText = workFiles.has(rel)
+          ? fs.readFileSync(path.join(workspaceDir, rel), 'utf8').replaceAll('\r\n', '\n')
+          : '';
+        if (oldText !== newText) {
+          filesChanged.push(rel);
+          chunks.push(createTwoFilesPatch(`a/${rel}`, `b/${rel}`, oldText, newText));
+        }
+      }
+
+      return {
+        filesChanged,
+        unifiedDiff: chunks.join('\n'),
+      };
+    },
 
     /**
      * Verify SHA-256 hashes of all protected files.
