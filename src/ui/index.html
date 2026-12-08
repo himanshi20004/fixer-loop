@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fixer Loop — Bounded Self-Healing CI Agent</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1>Fixer Loop</h1>
+      <p class="subtitle">Bounded self-healing CI agent · Node 22 + Gemini</p>
+    </div>
+    <div id="configBadge" class="badge">Loading policy...</div>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <h2>1. Select a Seed Repository</h2>
+      <div id="seedGrid" class="seed-grid"></div>
+      <div class="controls">
+        <input id="accessCodeInput" type="password" placeholder="Access code (if required)" autocomplete="off">
+        <button id="runBtn" class="btn-primary" disabled>Run Fixer Loop</button>
+      </div>
+      <p class="notice">
+        Free-tier note: runs execute in isolated <code>/tmp</code> directories (history is lost on restart),
+        and free-tier Gemini prompts may be used by Google to improve its products. Only bundled seeds are run.
+      </p>
+    </section>
+
+    <section id="runSection" class="card hidden">
+      <div class="run-header">
+        <div>
+          <h2>2. Live Run <span id="runIdLabel" class="mono"></span></h2>
+          <p id="runSeedLabel" class="muted"></p>
+        </div>
+        <span id="statusBadge" class="badge">queued</span>
+      </div>
+
+      <div id="phaseBar" class="phase-bar"></div>
+
+      <div class="budgets">
+        <div class="budget-item">
+          <div class="budget-label">
+            <span>Iterations</span>
+            <span id="iterLabel" class="mono">0 / 4</span>
+          </div>
+          <div class="progress"><div id="iterBar" class="progress-fill"></div></div>
+        </div>
+        <div class="budget-item">
+          <div class="budget-label">
+            <span>Token Budget</span>
+            <span id="tokenLabel" class="mono">0 / 25000</span>
+          </div>
+          <div class="progress"><div id="tokenBar" class="progress-fill"></div></div>
+        </div>
+      </div>
+
+      <h3>Attempt Timeline</h3>
+      <div id="timeline" class="timeline"></div>
+    </section>
+
+    <section id="outcomeSection" class="card hidden"></section>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

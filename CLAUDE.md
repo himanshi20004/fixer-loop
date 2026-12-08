@@ -33,7 +33,7 @@ Stack: JavaScript (ESM) on Node 22, `node:http` + SSE, static vanilla-JS UI, `no
 4. At session start: read this file, then only the `SPEC.md` sections relevant to the task. Do not re-read the whole spec.
 
 ## Current Branch & Status
-- Branch: `feat/core-engine`
-- State: Milestone 2 (`feat/core-engine`) complete and green (`npm test`: 25/25 passing across 8 suites). Patch pipeline (`parse`, `validate`, `apply`), context/prompt/report builders, `MockProvider` & `GeminiProvider`, `runLoop.js` state machine, and import-direction check implemented and verified.
-- Next: `feat/server-ui-publish` (Milestone 3): `node:http` server, single-run queue, SSE streaming with heartbeat & `Last-Event-ID` replay, static UI, dry-run `.patch` / `PR_PREVIEW.md`, GitHub PR publisher, and `render.yaml`.
+- Branch: `feat/server-ui-publish`
+- State: Milestone 3 (`feat/server-ui-publish`) complete and green (`npm test`: 27/27 passing across 9 suites; `/healthz` verified). PR/dry-run publisher (`src/engine/pr.js`, `src/sandbox/github.js`), HTTP+SSE server (`src/server/`), static UI (`src/ui/`), and `render.yaml` implemented.
+- Next: `feat/evals-and-docs` (Milestone 4): `evals/redteam.js`, `evals/run.js`, `evals/results/latest.md`, and `README.md`.
 - Open decisions: none (spec locked).
