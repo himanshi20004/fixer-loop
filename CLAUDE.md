@@ -33,7 +33,7 @@ Stack: JavaScript (ESM) on Node 22, `node:http` + SSE, static vanilla-JS UI, `no
 4. At session start: read this file, then only the `SPEC.md` sections relevant to the task. Do not re-read the whole spec.
 
 ## Current Branch & Status
-- Branch: `feat/server-ui-publish`
-- State: Milestone 3 (`feat/server-ui-publish`) complete and green (`npm test`: 27/27 passing across 9 suites; `/healthz` verified). PR/dry-run publisher (`src/engine/pr.js`, `src/sandbox/github.js`), HTTP+SSE server (`src/server/`), static UI (`src/ui/`), and `render.yaml` implemented.
-- Next: `feat/evals-and-docs` (Milestone 4): `evals/redteam.js`, `evals/run.js`, `evals/results/latest.md`, and `README.md`.
+- Branch: `feat/evals-and-docs`
+- State: MVP complete (Milestones 1–4 green). `npm test` (28/28 across 10 suites, including 9/9 red-team attacks), `npm run eval -- --provider mock` (`pass@1=3/3`, `redTeam=9/9`), and `npm run build` all pass. `evals/redteam.js`, `evals/run.js`, `evals/results/latest.md`, and `README.md` are complete.
+- Next: Optional live Gemini eval (`GEMINI_API_KEY=... npm run eval -- --provider live`) and deploy to Render via `render.yaml`.
 - Open decisions: none (spec locked).
