@@ -24,9 +24,8 @@ src/sandbox/ (temp dir isolation, chmod 444/555, SHA-256 integrity, process-grou
 ```
 
 - **State Machine (`src/engine/runLoop.js`):**
-  `INIT → BASELINE_TEST → [REPRODUCE] → [SPLIT] → PROPOSE → VALIDATE → APPLY → TEST → EVALUATE → [MERGE] → PUBLISH → DONE`
+  `INIT → BASELINE_TEST → [REPRODUCE] → PROPOSE → VALIDATE → APPLY → TEST → EVALUATE → PUBLISH → DONE`
   - Optional `REPRODUCE` phase when a bug description or GitHub Issue URL is provided: generates a temporary `node:test` file, verifies it fails in `exec.js`, runs the repair loop against it, and removes the temporary test before computing the final PR diff.
-  - **Budget-Triggered Sub-Agents (`SPLIT` → `MERGE`):** When token budget is tight (`remaining <= splitTriggerTokensLeft` or prompt size exceeds `splitContextRatio`), `planner.js` probes per-file test failures (`node --test <file>`), plans up to `maxSubAgents` sequential sub-agents on forked workspaces (`workspace.fork()`), merges their non-protected fixes, and verifies with the full test suite.
   - Pre-checks token budget before every model call (`MAX_TOKENS`).
   - Reverts workspace snapshots on test regression (`tests_regressed`).
   - Detects `CANNOT_FIX: <reason>` (with one confirmation retry), `NO_PROGRESS`, and `PROTECTED_PATH_REPEAT`.
@@ -123,5 +122,4 @@ GEMINI_API_KEY="your-key" npm run eval -- --provider live --trials 1
 - **`chmod 444` vs container `root`:** `chmod 444` blocks accidental writes by non-root users, but does not stop `root` (and many container runtimes run as `root`). That is why the post-run SHA-256 integrity check (`integrity.js`) always runs independently.
 - **Ephemeral run history:** Run state and dry-run artifacts (`fix.patch`, `PR_PREVIEW.md`) live in memory and `/tmp/runs-out/` and are lost on service restart.
 - **Single-run concurrency queue:** To stay safely under Render's 512 MB RAM ceiling, only one run executes at a time; additional requests wait in a FIFO queue.
-- **Gemini free-tier considerations:** Prompts sent to the Gemini free tier may be used by Google to improve its products, which is acceptable here because inputs are our own bundled seed repositories. `providerMinIntervalMs` (`4000`ms) spaces live Gemini calls to reduce free-tier RPM 429s; `costPer1kTokensUsd` in the Agent Ledger is a display estimate only (Gemini free tier is not billed).
-- **Budget-triggered sub-agents tradeoffs:** Sub-agents run sequentially (never in parallel) to stay under 512 MB RAM; splitting only works when `testCommand` starts with `node --test` and at least 2 independent test files fail with enough budget (`2 * minSubAgentTokens`). If a merged fix regresses the full suite, the parent reverts to its pre-merge snapshot.
+- **Gemini free-tier considerations:** Prompts sent to the Gemini free tier may be used by Google to improve its products, which is acceptable here because inputs are our own bundled seed repositories. Thinking is disabled (`thinkingConfig.thinkingBudget = 0`) so hidden reasoning tokens do not exhaust the budget.

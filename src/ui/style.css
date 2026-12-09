@@ -257,24 +257,3 @@ pre.log-box {
   max-height: 260px;
   white-space: pre-wrap;
 }
-
-.timeline-item.nested {
-  margin-left: 1.5rem;
-  border-left: 3px solid var(--accent);
-}
-
-.ledger-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.82rem;
-  margin-top: 0.4rem;
-}
-.ledger-table th, .ledger-table td {
-  text-align: left;
-  padding: 0.45rem 0.6rem;
-  border-bottom: 1px solid var(--border);
-}
-.ledger-table th {
-  color: var(--muted);
-  font-weight: 600;
-}

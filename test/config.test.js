@@ -22,23 +22,6 @@ describe('config loader & validator', () => {
     assert.equal(Object.isFrozen(cfg), true);
     assert.equal(Object.isFrozen(cfg.protectedPaths), true);
     assert.equal(Object.isFrozen(cfg.allowedExtensions), true);
-    assert.equal(cfg.allowSplit, true);
-    assert.equal(cfg.maxSubAgents, 3);
-    assert.equal(cfg.minSubAgentTokens, 3000);
-    assert.equal(cfg.providerMinIntervalMs, 4000);
-  });
-
-  it('defaults allowSplit to false when omitted in schema', () => {
-    const cfg = validateConfig({
-      maxIterations: 4,
-      maxTokens: 25000,
-      testTimeoutMs: 20000,
-      protectedPaths: ['*.test.*'],
-      allowedExtensions: ['.js'],
-      model: 'gemini-3.5-flash-lite',
-    });
-    assert.equal(cfg.allowSplit, false);
-    assert.equal(cfg.providerMinIntervalMs, 0);
   });
 
   it('applies FIXER_* env overrides', () => {
@@ -48,8 +31,6 @@ describe('config loader & validator', () => {
       FIXER_TEST_TIMEOUT_MS: '5000',
       FIXER_MODEL: 'gemini-2.5-pro',
       FIXER_DRY_RUN: 'false',
-      FIXER_ALLOW_SPLIT: 'false',
-      FIXER_MAX_SUB_AGENTS: '2',
       FIXER_QUIET_CONFIG: '1',
     });
 
@@ -58,8 +39,6 @@ describe('config loader & validator', () => {
     assert.equal(cfg.testTimeoutMs, 5000);
     assert.equal(cfg.model, 'gemini-2.5-pro');
     assert.equal(cfg.dryRun, false);
-    assert.equal(cfg.allowSplit, false);
-    assert.equal(cfg.maxSubAgents, 2);
   });
 
   it('sets dryRun to false when GITHUB_TOKEN and GITHUB_REPO are set', () => {

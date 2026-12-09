@@ -97,7 +97,7 @@ describe('HTTP + SSE server & publisher', () => {
       assert.equal(health.ok, true);
 
       const seedsRes = await fetch(`${baseUrl}/api/seeds`).then((r) => r.json());
-      assert.equal(seedsRes.seeds.length, 7);
+      assert.equal(seedsRes.seeds.length, 6);
 
       const uiRes = await fetch(`${baseUrl}/`);
       assert.equal(uiRes.status, 200);

@@ -4,17 +4,6 @@ const SNIPPET_THRESHOLD_LINES = 120;
 const SNIPPET_RADIUS_LINES = 30;
 
 /**
- * Identify test files from a list of workspace-relative paths.
- * @param {readonly string[]} files
- * @returns {string[]}
- */
-export function findTestFiles(files) {
-  return files.filter(
-    (f) => /\.(test|spec)\.[mc]?js$/i.test(f) || /^(?:tests?|__tests__)\//i.test(f),
-  );
-}
-
-/**
  * Extract relative import/require specifiers from JS source text.
  * @param {string} source
  * @returns {string[]}
@@ -138,13 +127,12 @@ export function extractRelevantSnippet(content, lineHints = []) {
  *   testSummary: import('./types.js').TestSummary,
  *   config: import('../config/schema.js').FixerConfig,
  *   maxContextChars?: number,
- *   maxDepth?: number,
- *   focusTestFiles?: readonly string[]
+ *   maxDepth?: number
  * }} opts
  * @returns {{ files: Array<{ path: string, content: string }>, filePaths: string[], totalChars: number, estTokens: number }}
  */
 export function buildContext(opts) {
-  const { workspace, testSummary, config, focusTestFiles } = opts;
+  const { workspace, testSummary, config } = opts;
   const maxChars = opts.maxContextChars ?? config.maxContextChars ?? 12000;
   const maxDepth = opts.maxDepth ?? 3;
 
@@ -152,7 +140,9 @@ export function buildContext(opts) {
   const allFilesSet = new Set(allFiles);
   const output = testSummary?.outputTail ?? '';
 
-  const testFiles = findTestFiles(allFiles);
+  const testFiles = allFiles.filter(
+    (f) => /\.(test|spec)\.[mc]?js$/i.test(f) || /^(?:tests?|__tests__)\//i.test(f),
+  );
   const srcFiles = allFiles.filter(
     (f) => /\.[mc]?js$/i.test(f) && !testFiles.includes(f) && !/^(?:dist|build|coverage)\//i.test(f),
   );
@@ -167,13 +157,8 @@ export function buildContext(opts) {
     }
   }
 
-  const hasFocus = Array.isArray(focusTestFiles) && focusTestFiles.length > 0;
   const failingTestFiles = testFiles.filter((f) => stackFiles.has(f));
-  const selectedTests = hasFocus
-    ? focusTestFiles.filter((f) => allFilesSet.has(f))
-    : failingTestFiles.length > 0
-      ? failingTestFiles
-      : testFiles;
+  const selectedTests = failingTestFiles.length > 0 ? failingTestFiles : testFiles;
 
   // Depth-bounded BFS over relative imports starting from selected test files + stack files
   /** @type {Set<string>} */
@@ -211,11 +196,11 @@ export function buildContext(opts) {
     }
   }
 
-  // Priority order: stack/BFS source files -> selected test files -> remaining src files (omitted when focused)
+  // Priority order: stack/BFS source files -> selected test files -> remaining src files
   const orderedCandidates = [
     ...bfsOrder.filter((f) => !testFiles.includes(f)),
     ...selectedTests,
-    ...(hasFocus ? [] : srcFiles.filter((f) => !bfsVisited.has(f))),
+    ...srcFiles.filter((f) => !bfsVisited.has(f)),
   ];
 
   const seen = new Set();

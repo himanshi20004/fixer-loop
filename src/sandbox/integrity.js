@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { isProtectedPath } from './glob.js';
+import { isProtectedPath, normalizeRelPath } from './glob.js';
 
 /**
  * Compute the SHA-256 hex digest of a file.
@@ -30,7 +30,7 @@ function walkFiles(rootDir, currentDir = rootDir, acc = []) {
     if (entry.isDirectory()) {
       walkFiles(rootDir, fullPath, acc);
     } else if (entry.isFile() || entry.isSymbolicLink()) {
-      const rel = path.relative(rootDir, fullPath).replaceAll('\\', '/');
+      const rel = normalizeRelPath(path.relative(rootDir, fullPath));
       acc.push(rel);
     }
   }

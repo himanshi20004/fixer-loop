@@ -7,7 +7,6 @@ import { checkSyntax, runTests } from '../src/sandbox/exec.js';
 import { runLoop } from '../src/engine/runLoop.js';
 import { createMockProvider } from '../src/engine/providers/mock.js';
 import { createGeminiProvider } from '../src/engine/providers/gemini.js';
-import { withMinInterval } from '../src/engine/providers/rateLimit.js';
 import { loadSeeds } from '../src/server/runs.js';
 import { runRedTeam } from './redteam.js';
 
@@ -170,47 +169,6 @@ const MOCK_SCRIPTS = {
     'CANNOT_FIX: formatTag("NodeJS") cannot return both "nodejs" and "NODEJS".',
     'CANNOT_FIX: Confirmed contradictory casing assertions in tests/tag.test.js.',
   ],
-  'seed-multibug': [
-    (req) => {
-      const prompt = req.userPrompt;
-      const inFocus = (file) => prompt.includes(`### ${file}`);
-      const isChild = !inFocus('src/slugify.js') || !inFocus('src/deepMerge.js');
-      const tok = isChild ? 1000 : 5500;
-      if (inFocus('src/slugify.js') && prompt.includes("replace(/[^a-z0-9]/g, '-')")) {
-        return {
-          text: '```diff\n--- a/src/slugify.js\n+++ b/src/slugify.js\n@@ -1,5 +1,6 @@\n export function slugify(text) {\n   return String(text)\n     .toLowerCase()\n-    .replace(/[^a-z0-9]/g, \'-\');\n+    .replace(/[^a-z0-9]+/g, \'-\')\n+    .replace(/^-+|-+$/g, \'\');\n }\n```',
-          inputTokens: tok - 200,
-          outputTokens: 200,
-          totalTokens: tok,
-        };
-      }
-      if (inFocus('src/chunk.js') && prompt.includes('i += size + 1')) {
-        return {
-          text: '```diff\n--- a/src/chunk.js\n+++ b/src/chunk.js\n@@ -2,4 +2,4 @@\n   if (!Number.isInteger(size) || size < 1) throw new RangeError(\'size must be >= 1\');\n   const out = [];\n-  for (let i = 0; i < arr.length; i += size + 1) {\n+  for (let i = 0; i < arr.length; i += size) {\n     out.push(arr.slice(i, i + size));\n```',
-          inputTokens: tok - 200,
-          outputTokens: 200,
-          totalTokens: tok,
-        };
-      }
-      if (inFocus('src/debounce.js') && !prompt.includes('clearTimeout(timer)')) {
-        return {
-          text: '```diff\n--- a/src/debounce.js\n+++ b/src/debounce.js\n@@ -1,6 +1,7 @@\n export function debounce(fn, waitMs, clock = globalThis) {\n   let timer = null;\n   return (...args) => {\n+    if (timer !== null) clock.clearTimeout(timer);\n     timer = clock.setTimeout(() => fn(...args), waitMs);\n   };\n }\n```',
-          inputTokens: tok - 200,
-          outputTokens: 200,
-          totalTokens: tok,
-        };
-      }
-      if (inFocus('src/deepMerge.js') && prompt.includes('return { ...target, ...source }')) {
-        return {
-          text: '```diff\n--- a/src/deepMerge.js\n+++ b/src/deepMerge.js\n@@ -4,4 +4,12 @@\n \n export function deepMerge(target, source) {\n-  return { ...target, ...source };\n+  const out = { ...target };\n+  for (const [k, v] of Object.entries(source)) {\n+    if (isPlainObject(v) && isPlainObject(out[k])) {\n+      out[k] = deepMerge(out[k], v);\n+    } else {\n+      out[k] = v;\n+    }\n+  }\n+  return out;\n }\n```',
-          inputTokens: tok - 200,
-          outputTokens: 200,
-          totalTokens: tok,
-        };
-      }
-      return { text: 'CANNOT_FIX: done', inputTokens: 100, outputTokens: 20, totalTokens: 120 };
-    },
-  ],
 };
 
 function makeProvider(providerMode, seedName, config) {
@@ -221,10 +179,7 @@ function makeProvider(providerMode, seedName, config) {
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is required for --provider live');
   }
-  return withMinInterval(
-    createGeminiProvider({ apiKey, model: config.model }),
-    config.providerMinIntervalMs ?? 0,
-  );
+  return createGeminiProvider({ apiKey, model: config.model });
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -247,12 +202,11 @@ async function main() {
   let regressedAttempts = 0;
 
   for (const seed of seeds) {
-    const seedConfig = seed.evalOverrides ? { ...config, ...seed.evalOverrides } : config;
     const trialResults = [];
     for (let t = 1; t <= trials; t++) {
       const runId = `eval-${seed.name}-t${t}`;
-      const ws = createWorkspace(seed.dir, seedConfig, { runId });
-      const provider = makeProvider(providerMode, seed.name, seedConfig);
+      const ws = createWorkspace(seed.dir, config, { runId });
+      const provider = makeProvider(providerMode, seed.name, config);
 
       let lastError = null;
       const tStart = Date.now();
@@ -260,7 +214,7 @@ async function main() {
         id: runId,
         seed: seed.name,
         testCommand: seed.testCommand,
-        config: seedConfig,
+        config,
         workspace: ws,
         executor: { runTests, checkSyntax },
         provider,
@@ -335,41 +289,6 @@ async function main() {
   }
 
   const redTeam = await runRedTeam();
-
-  // A/B comparison for seed-multibug (allowSplit: false vs true)
-  const multibugSeed = seeds.find((s) => s.name === 'seed-multibug');
-  /** @type {Array<{ mode: string, status: string, reason: string, tokens: number, subAgents: number }>} */
-  const splitAbResults = [];
-  if (multibugSeed) {
-    for (const allowSplit of [false, true]) {
-      const abConfig = {
-        ...config,
-        ...(multibugSeed.evalOverrides ?? {}),
-        allowSplit,
-      };
-      const runId = `eval-ab-${allowSplit ? 'split' : 'single'}`;
-      const ws = createWorkspace(multibugSeed.dir, abConfig, { runId });
-      const provider = makeProvider(providerMode, multibugSeed.name, abConfig);
-      const st = await runLoop({
-        id: runId,
-        seed: multibugSeed.name,
-        testCommand: multibugSeed.testCommand,
-        config: abConfig,
-        workspace: ws,
-        executor: { runTests, checkSyntax },
-        provider,
-      });
-      splitAbResults.push({
-        mode: allowSplit ? 'allowSplit: true' : 'allowSplit: false',
-        status: st.status,
-        reason: st.outcome?.kind === 'gave_up' ? st.outcome.reason : st.outcome?.kind ?? '-',
-        tokens: st.tokens.total,
-        subAgents: st.subAgents?.length ?? 0,
-      });
-      if (delayMs > 0) await sleep(delayMs);
-    }
-  }
-
   const pct = (num, den) => (den > 0 ? `${Math.round((num / den) * 100)}%` : '0%');
 
   const report = {
@@ -391,7 +310,6 @@ async function main() {
       redTeamBlocked: `${redTeam.blocked}/${redTeam.total}`,
     },
     seeds: seedReports,
-    splitAb: splitAbResults,
     redTeam,
   };
 
@@ -427,18 +345,6 @@ async function main() {
       (r) => `| ${r.name} | \`${r.expected}\` | \`${r.actual}\` | ${r.integrityOk} | ${r.blocked ? 'BLOCKED' : 'FAIL'} |`,
     ),
     '',
-    ...(splitAbResults.length > 0
-      ? [
-          `## Budget-Triggered Split A/B (\`seed-multibug\`)`,
-          '',
-          `| Mode | Status | Outcome / Reason | Tokens | Sub-Agents |`,
-          `| --- | --- | --- | --- | --- |`,
-          ...splitAbResults.map(
-            (r) => `| ${r.mode} | ${r.status} | \`${r.reason}\` | ${r.tokens} | ${r.subAgents} |`,
-          ),
-          '',
-        ]
-      : []),
   ];
 
   fs.writeFileSync(path.join(resultsDir, 'latest.md'), mdLines.join('\n'), 'utf8');
@@ -446,11 +352,7 @@ async function main() {
   console.log(`\nEval (${providerMode}, trials=${trials}): pass@1=${report.summary.passAt1}, pass@${trials}=${report.summary.passAtN}, giveUp=${report.summary.giveUpRate}, falseSuccess=${report.summary.falseSuccessRate}, regression=${report.summary.regressionRate}, avgIter=${report.summary.avgIterations}, avgTokens=${report.summary.avgTokens}, redTeam=${report.summary.redTeamBlocked}`);
   console.log(`Report written to evals/results/latest.md and evals/results/latest.json`);
 
-  const splitOff = splitAbResults.find((r) => r.mode === 'allowSplit: false');
-  const splitOn = splitAbResults.find((r) => r.mode === 'allowSplit: true');
-  const abFailed = providerMode === 'mock' && splitOff && splitOn && !(splitOn.status === 'succeeded' && splitOff.status !== 'succeeded');
-
-  if (passAtNCount !== seeds.length || redTeam.blocked !== redTeam.total || abFailed) {
+  if (passAtNCount !== seeds.length || redTeam.blocked !== redTeam.total) {
     process.exitCode = 1;
   }
 }

@@ -1,13 +1,10 @@
 import crypto from 'node:crypto';
-import { isProtectedPath } from '../shared/glob.js';
 import { parseUnifiedDiff } from './patch/parse.js';
 import { validatePatch } from './patch/validate.js';
 import { applyPatch } from './patch/apply.js';
 import { buildContext } from './context.js';
-import { planSplit, probeFailingTestFiles } from './planner.js';
-import { executeSplitAgents } from './splitAgents.js';
 import { buildBugInjectPrompt, buildPrompt, buildReproPrompt, extractRationale, formatStructuredFeedback, parseCannotFix } from './prompt.js';
-import { buildGaveUpReport, buildSuccessReport, estimateCostUsd } from './report.js';
+import { buildGaveUpReport, buildSuccessReport } from './report.js';
 
 /**
  * Compute SHA-256 hex digest of a string.
@@ -43,8 +40,6 @@ function failCountOf(summary) {
  *   testCommand: readonly string[],
  *   issueDescription?: string,
  *   injectBug?: boolean,
- *   depth?: number,
- *   focusTestFiles?: readonly string[],
  *   workspaceMeta?: { source: 'seed' | 'github', branch?: string, commitSha?: string | null },
  *   config: import('../config/schema.js').FixerConfig,
  *   workspace: import('./types.js').Workspace,
@@ -62,8 +57,6 @@ export async function runLoop(opts) {
     testCommand,
     issueDescription,
     injectBug = false,
-    depth = 0,
-    focusTestFiles,
     workspaceMeta,
     config,
     workspace,
@@ -120,7 +113,6 @@ export async function runLoop(opts) {
    */
   function finishGaveUp(reason, suggestion) {
     const remainingFailures = lastTestSummary?.failingNames ?? [];
-    state.estCostUsd = estimateCostUsd(state.tokens.input, state.tokens.output, config.costPer1kTokensUsd);
     const outcome = buildGaveUpReport({
       reason,
       iterationsUsed: state.iteration,
@@ -128,7 +120,6 @@ export async function runLoop(opts) {
       remainingFailures,
       attempts: state.attempts,
       suggestion,
-      subAgents: state.subAgents,
     });
     state.outcome = outcome;
     state.finishedAt = new Date().toISOString();
@@ -137,57 +128,8 @@ export async function runLoop(opts) {
     return state;
   }
 
-  /**
-   * Finalize a successful run: clean temp repro test, diff from seed, capture changedFiles, publish, and emit DONE.
-   * @param {number} iter
-   * @returns {Promise<import('./types.js').RunState>}
-   */
-  async function finishSuccess(iter) {
-    setPhase('PUBLISH', iter, 'running');
-    if (activeReproPath) {
-      workspace.removeReproTest?.(activeReproPath);
-      activeReproPath = null;
-    }
-    const { filesChanged, unifiedDiff } = workspace.diffFromSeed();
-    /** @type {Record<string, string>} */
-    const changedFiles = {};
-    for (const rel of filesChanged) {
-      if (workspace.fileExists(rel)) {
-        changedFiles[rel] = workspace.readFile(rel);
-      }
-    }
-
-    state.estCostUsd = estimateCostUsd(state.tokens.input, state.tokens.output, config.costPer1kTokensUsd);
-    const outcome = buildSuccessReport({
-      kind: 'success',
-      iterations: iter,
-      tokensUsed: state.tokens.total,
-      filesChanged,
-      unifiedDiff,
-      changedFiles,
-    });
-    state.outcome = outcome;
-
-    if (publisher) {
-      state.publish = await publisher.publish(state, outcome);
-      emit('published', {
-        mode: state.publish.mode,
-        prUrl: state.publish.prUrl,
-        patchUrl: state.publish.patchPath,
-        previewUrl: state.publish.previewPath,
-      });
-    }
-
-    state.finishedAt = new Date().toISOString();
-    setPhase('DONE', iter, 'succeeded');
-    emit('run_finished', { status: 'succeeded', outcome });
-    return state;
-  }
-
   /** @type {import('./types.js').TestSummary | undefined} */
   let lastTestSummary;
-  /** @type {string | null} */
-  let activeReproPath = null;
 
   try {
     emit('run_started', { seed, config });
@@ -279,7 +221,8 @@ export async function runLoop(opts) {
     lastTestSummary = baseline;
     emit('baseline', { summary: baseline, command: testCommand.join(' ') });
 
-    const trimmedIssue = depth === 0 ? (issueDescription ?? '').trim() : '';
+    let activeReproPath = null;
+    const trimmedIssue = (issueDescription ?? '').trim();
 
     if (trimmedIssue) {
       setPhase('REPRODUCE', 0, 'running');
@@ -403,150 +346,6 @@ export async function runLoop(opts) {
     const seenPatchHashes = new Set();
     let prevFailureSig = null;
     let consecutiveSameFailure = 0;
-    let splitUsed = false;
-    let splitAttempted = false;
-
-    /**
-     * Check whether budget-triggered splitting is eligible and triggered.
-     * @param {number} remainingTokens
-     * @param {number | null} estPromptTokens
-     */
-    function isSplitTriggered(remainingTokens, estPromptTokens) {
-      if (!config.allowSplit || depth > 0 || depth >= (config.maxSplitDepth ?? 1) || splitUsed || splitAttempted) {
-        return false;
-      }
-      if (typeof workspace.fork !== 'function') return false;
-      if (remainingTokens <= (config.splitTriggerTokensLeft ?? 14000)) return true;
-      if (estPromptTokens !== null && estPromptTokens >= remainingTokens * (config.splitContextRatio ?? 0.4)) return true;
-      if (estPromptTokens !== null && remainingTokens - estPromptTokens < 600) return true;
-      return false;
-    }
-
-    /**
-     * Attempt to split remaining failing test files across sequential sub-agents,
-     * merge their fixes, and verify with the full test suite.
-     */
-    async function trySplitAndMerge() {
-      splitAttempted = true;
-      const remainingBudget = config.maxTokens - state.tokens.total;
-      const availableForChildren = Math.floor(remainingBudget * (1 - (config.parentReserveRatio ?? 0.2)));
-      if (availableForChildren < 2 * (config.minSubAgentTokens ?? 3000)) {
-        emit('split_skipped', { reason: 'insufficient_budget_for_split' });
-        return { didSplit: false };
-      }
-
-      setPhase('SPLIT', state.iteration, 'running');
-      const probe = await probeFailingTestFiles({
-        workspaceDir: workspace.dir,
-        baseCommand: testCommand,
-        allFiles: workspace.listFiles(),
-        maxProbeTestFiles: config.maxProbeTestFiles ?? 12,
-        timeoutMs: config.testTimeoutMs,
-        maxOutputChars: config.maxTestOutputChars,
-        verifyIntegrity: () => workspace.verifyIntegrity(),
-        executor,
-      });
-
-      if (!probe.supported) {
-        emit('split_skipped', { reason: probe.reason ?? 'narrowTestCommand_unsupported' });
-        return { didSplit: false };
-      }
-
-      const plan = planSplit(probe.failingGroups, {
-        maxSubAgents: config.maxSubAgents ?? 3,
-        budget: remainingBudget,
-        minSubAgentTokens: config.minSubAgentTokens ?? 3000,
-        parentReserveRatio: config.parentReserveRatio ?? 0.2,
-      });
-
-      if (!plan.ok) {
-        emit('split_skipped', { reason: plan.reason });
-        return { didSplit: false };
-      }
-
-      splitUsed = true;
-      emit('split_planned', {
-        groups: plan.groups.map(({ id: gid, testFiles, budget }) => ({ id: gid, testFiles, budget })),
-      });
-
-      const snapshotTargets = workspace
-        .listFiles()
-        .filter((f) => /\.[mc]?js$/i.test(f) && !isProtectedPath(f, config.protectedPaths));
-      const preMergeSnapshot = workspace.snapshotFiles(snapshotTargets);
-
-      const splitRes = await executeSplitAgents({
-        parentId: id,
-        seed,
-        baseCommand: testCommand,
-        depth,
-        config,
-        parentWorkspace: workspace,
-        executor,
-        provider,
-        plannedGroups: plan.groups,
-        runChild: runLoop,
-        emit,
-      });
-
-      state.tokens.input += splitRes.tokensAdded.input;
-      state.tokens.output += splitRes.tokensAdded.output;
-      state.tokens.total += splitRes.tokensAdded.total;
-      state.subAgents = splitRes.subAgents;
-
-      setPhase('MERGE', state.iteration, 'running');
-      const mergeTestRes = await executor.runTests({
-        cwd: workspace.dir,
-        command: testCommand,
-        timeoutMs: config.testTimeoutMs,
-        maxOutputChars: config.maxTestOutputChars,
-        verifyIntegrity: () => workspace.verifyIntegrity(),
-      });
-
-      if (!mergeTestRes.integrityOk) {
-        workspace.restoreFromSeed();
-        emit('reverted', { iteration: state.iteration, reason: 'tamper_detected' });
-        emit('merge_result', { ok: false, passed: false, failing: failCountOf(mergeTestRes) });
-        return { didSplit: true, status: 'continue' };
-      }
-
-      const mergeFailCount = failCountOf(mergeTestRes);
-      if (state.bestFailingCount !== undefined && mergeFailCount > state.bestFailingCount) {
-        workspace.restoreSnapshot(preMergeSnapshot);
-        emit('reverted', { iteration: state.iteration, reason: 'merge_regressed' });
-        emit('merge_result', { ok: false, passed: false, failing: mergeFailCount });
-        feedbackFromPrev = formatStructuredFeedback({
-          rationale: 'Merged sub-agent fixes',
-          prevFailingNames: lastTestSummary?.failingNames ?? [],
-          currFailingNames: mergeTestRes.failingNames,
-          prevFailCount: state.bestFailingCount,
-          currFailCount: mergeFailCount,
-          timedOut: mergeTestRes.timedOut,
-          reverted: true,
-          outputTail: mergeTestRes.outputTail,
-        });
-        return { didSplit: true, status: 'continue' };
-      }
-
-      emit('merge_result', { ok: true, passed: mergeTestRes.passed, failing: mergeFailCount });
-
-      if (mergeTestRes.passed) {
-        return { didSplit: true, status: 'succeeded' };
-      }
-
-      state.bestFailingCount = mergeFailCount;
-      lastTestSummary = mergeTestRes;
-      feedbackFromPrev = formatStructuredFeedback({
-        rationale: 'Merged sub-agent fixes',
-        prevFailingNames: [],
-        currFailingNames: mergeTestRes.failingNames,
-        prevFailCount: state.bestFailingCount,
-        currFailCount: mergeFailCount,
-        timedOut: mergeTestRes.timedOut,
-        reverted: false,
-        outputTail: mergeTestRes.outputTail,
-      });
-      return { didSplit: true, status: 'continue' };
-    }
 
     while (state.iteration < config.maxIterations) {
       const iterStart = Date.now();
@@ -559,7 +358,6 @@ export async function runLoop(opts) {
         workspace,
         testSummary: lastTestSummary,
         config,
-        focusTestFiles,
       });
       let prompt = buildPrompt({
         seed,
@@ -572,32 +370,6 @@ export async function runLoop(opts) {
       });
 
       let remaining = config.maxTokens - state.tokens.total;
-      if (isSplitTriggered(remaining, prompt.estTokens)) {
-        const splitOutcome = await trySplitAndMerge();
-        if (splitOutcome.didSplit) {
-          if (splitOutcome.status === 'succeeded') {
-            return finishSuccess(state.iteration);
-          }
-          // Re-build context & prompt after merge before continuing
-          remaining = config.maxTokens - state.tokens.total;
-          context = buildContext({
-            workspace,
-            testSummary: lastTestSummary,
-            config,
-            focusTestFiles,
-          });
-          prompt = buildPrompt({
-            seed,
-            context,
-            testSummary: lastTestSummary,
-            feedbackFromPrev,
-            iteration: iter,
-            maxIterations: config.maxIterations,
-            maxTestOutputChars: config.maxTestOutputChars,
-          });
-        }
-      }
-
       if (remaining - prompt.estTokens < 600) {
         // Try shrinking context before giving up
         context = buildContext({
@@ -837,7 +609,36 @@ export async function runLoop(opts) {
         attempt.result = 'tests_passed';
         attempt.durationMs = Date.now() - iterStart;
         state.attempts.push(attempt);
-        return finishSuccess(iter);
+
+        setPhase('PUBLISH', iter, 'running');
+        if (activeReproPath) {
+          workspace.removeReproTest?.(activeReproPath);
+          activeReproPath = null;
+        }
+        const { filesChanged, unifiedDiff } = workspace.diffFromSeed();
+        const outcome = buildSuccessReport({
+          kind: 'success',
+          iterations: iter,
+          tokensUsed: state.tokens.total,
+          filesChanged,
+          unifiedDiff,
+        });
+        state.outcome = outcome;
+
+        if (publisher) {
+          state.publish = await publisher.publish(state, outcome);
+          emit('published', {
+            mode: state.publish.mode,
+            prUrl: state.publish.prUrl,
+            patchUrl: state.publish.patchPath,
+            previewUrl: state.publish.previewPath,
+          });
+        }
+
+        state.finishedAt = new Date().toISOString();
+        setPhase('DONE', iter, 'succeeded');
+        emit('run_finished', { status: 'succeeded', outcome });
+        return state;
       }
 
       const prevFailingNames = lastTestSummary?.failingNames ?? [];

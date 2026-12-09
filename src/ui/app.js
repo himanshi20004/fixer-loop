@@ -1,4 +1,4 @@
-const PHASES = ['INIT', 'BASELINE_TEST', 'REPRODUCE', 'SPLIT', 'PROPOSE', 'VALIDATE', 'APPLY', 'TEST', 'EVALUATE', 'MERGE', 'PUBLISH', 'DONE'];
+const PHASES = ['INIT', 'BASELINE_TEST', 'REPRODUCE', 'PROPOSE', 'VALIDATE', 'APPLY', 'TEST', 'EVALUATE', 'PUBLISH', 'DONE'];
 
 const tabSeeds = document.getElementById('tabSeeds');
 const tabGithub = document.getElementById('tabGithub');
@@ -25,8 +25,6 @@ const iterBar = document.getElementById('iterBar');
 const tokenLabel = document.getElementById('tokenLabel');
 const tokenBar = document.getElementById('tokenBar');
 const timeline = document.getElementById('timeline');
-const agentLedgerBox = document.getElementById('agentLedgerBox');
-const agentLedgerBody = document.getElementById('agentLedgerBody');
 const outcomeSection = document.getElementById('outcomeSection');
 
 let mode = 'seeds'; // 'seeds' | 'github'
@@ -34,7 +32,6 @@ let selectedSeed = null;
 let effectiveConfig = { maxIterations: 4, maxTokens: 25000, allowArbitraryRepos: true };
 let activeSource = null;
 let publishUrls = null;
-let cumulativeTokens = 0;
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
@@ -126,9 +123,9 @@ function updateBudgets(iteration, tokensTotal) {
   tokenBar.style.width = `${Math.min(100, (tokensTotal / maxTok) * 100)}%`;
 }
 
-function addTimelineItem(title, badgeText, badgeClass, detail = '', extraHtml = '', nested = false) {
+function addTimelineItem(title, badgeText, badgeClass, detail = '', extraHtml = '') {
   const div = document.createElement('div');
-  div.className = nested ? 'timeline-item nested' : 'timeline-item';
+  div.className = 'timeline-item';
   div.innerHTML = `
     <div class="row">
       <strong>${esc(title)}</strong>
@@ -138,24 +135,6 @@ function addTimelineItem(title, badgeText, badgeClass, detail = '', extraHtml = 
     ${extraHtml}
   `;
   timeline.appendChild(div);
-}
-
-function renderAgentLedger(subAgents) {
-  if (!Array.isArray(subAgents) || subAgents.length === 0) return;
-  agentLedgerBox.classList.remove('hidden');
-  agentLedgerBody.innerHTML = subAgents
-    .map(
-      (s) => `
-      <tr>
-        <td class="mono">${esc(s.id)}</td>
-        <td class="mono">${esc((s.testFiles || []).join(', '))}</td>
-        <td class="mono">${esc(s.tokensUsed)} / ${esc(s.budget)}</td>
-        <td class="mono">~$${esc((s.estCostUsd ?? 0).toFixed(5))}</td>
-        <td><span class="badge ${s.status === 'succeeded' ? 'ok' : 'err'}">${esc(s.status)}</span></td>
-      </tr>
-    `,
-    )
-    .join('');
 }
 
 function renderLogDetails(summaryLabel, outputTail, isDiff = false) {
@@ -285,10 +264,7 @@ runBtn.addEventListener('click', async () => {
 
   runBtn.disabled = true;
   publishUrls = null;
-  cumulativeTokens = 0;
   timeline.innerHTML = '';
-  agentLedgerBox.classList.add('hidden');
-  agentLedgerBody.innerHTML = '';
   outcomeSection.classList.add('hidden');
   runSection.classList.remove('hidden');
 
@@ -390,99 +366,27 @@ runBtn.addEventListener('click', async () => {
 
   es.addEventListener('llm_response', (e) => {
     const ev = JSON.parse(e.data);
-    if (ev.agentId) {
-      cumulativeTokens += (ev.inputTokens || 0) + (ev.outputTokens || 0);
-      updateBudgets(Number(iterLabel.textContent.split('/')[0].trim()) || 0, cumulativeTokens);
-      addTimelineItem(
-        `[Agent ${ev.agentId}] Iteration ${ev.iteration} · LLM`,
-        `${(ev.inputTokens || 0) + (ev.outputTokens || 0)} tok`,
-        '',
-        ev.rationale,
-        '',
-        true,
-      );
-      return;
-    }
-    cumulativeTokens = Math.max(cumulativeTokens, ev.totalTokens || 0);
-    updateBudgets(ev.iteration, cumulativeTokens);
+    updateBudgets(ev.iteration, ev.totalTokens);
     addTimelineItem(`Iteration ${ev.iteration} · LLM`, `${ev.inputTokens + ev.outputTokens} tok`, '', ev.rationale);
   });
 
   es.addEventListener('patch_rejected', (e) => {
     const ev = JSON.parse(e.data);
     const rules = ev.violations.map((v) => `${v.rule}${v.path ? ` (${v.path})` : ''}`).join(', ');
-    const prefix = ev.agentId ? `[Agent ${ev.agentId}] ` : '';
-    addTimelineItem(`${prefix}Iteration ${ev.iteration} · Patch rejected`, 'blocked', 'err', rules, '', Boolean(ev.agentId));
+    addTimelineItem(`Iteration ${ev.iteration} · Patch rejected`, 'blocked', 'err', rules);
   });
 
   es.addEventListener('tests_result', (e) => {
-    const { iteration, summary, command, agentId } = JSON.parse(e.data);
+    const { iteration, summary, command } = JSON.parse(e.data);
     const counts = summary.tests ? `${summary.tests.passed}/${summary.tests.total} passed` : '';
     const label = summary.passed ? 'all green' : summary.timedOut ? 'timeout' : `${summary.tests?.failed ?? '?'} failing`;
     const detailParts = [command ? `Command: ${command}` : '', counts, summary.failingNames.join(', ')].filter(Boolean);
-    const prefix = agentId ? `[Agent ${agentId}] ` : '';
     addTimelineItem(
-      `${prefix}Iteration ${iteration} · Tests`,
+      `Iteration ${iteration} · Tests`,
       label,
       summary.passed ? 'ok' : 'warn',
       detailParts.join(' · '),
       renderLogDetails('View test output', summary.outputTail),
-      Boolean(agentId),
-    );
-  });
-
-  es.addEventListener('reverted', (e) => {
-    const ev = JSON.parse(e.data);
-    const prefix = ev.agentId ? `[Agent ${ev.agentId}] ` : '';
-    addTimelineItem(`${prefix}Reverted`, ev.reason || 'reverted', 'warn', '', '', Boolean(ev.agentId));
-  });
-
-  es.addEventListener('split_planned', (e) => {
-    const ev = JSON.parse(e.data);
-    const summary = (ev.groups || []).map((g) => `${g.id}: ${g.testFiles.join(', ')} (${g.budget} tok)`).join(' | ');
-    addTimelineItem('Task split planned', `${(ev.groups || []).length} sub-agents`, '', summary);
-  });
-
-  es.addEventListener('split_skipped', (e) => {
-    const ev = JSON.parse(e.data);
-    addTimelineItem('Task split skipped', 'single-agent', 'warn', ev.reason);
-  });
-
-  es.addEventListener('subagent_started', (e) => {
-    const ev = JSON.parse(e.data);
-    addTimelineItem(
-      `[Agent ${ev.agentId}] Started`,
-      `${ev.budget} tok budget`,
-      '',
-      (ev.testFiles || []).join(', '),
-      '',
-      true,
-    );
-  });
-
-  es.addEventListener('subagent_finished', (e) => {
-    const ev = JSON.parse(e.data);
-    const detail = [
-      ev.filesChanged?.length ? `Changed: ${ev.filesChanged.join(', ')}` : 'No files merged',
-      ev.reason || '',
-    ].filter(Boolean).join(' · ');
-    addTimelineItem(
-      `[Agent ${ev.agentId}] Finished`,
-      ev.status,
-      ev.status === 'succeeded' ? 'ok' : 'err',
-      detail,
-      '',
-      true,
-    );
-  });
-
-  es.addEventListener('merge_result', (e) => {
-    const ev = JSON.parse(e.data);
-    addTimelineItem(
-      'Post-merge full test suite',
-      ev.passed ? 'all green' : `${ev.failing} failing`,
-      ev.passed ? 'ok' : 'warn',
-      ev.ok ? 'Merged changes verified against full suite' : 'Merge reverted',
     );
   });
 
@@ -490,19 +394,9 @@ runBtn.addEventListener('click', async () => {
     publishUrls = JSON.parse(e.data);
   });
 
-  es.addEventListener('run_finished', async (e) => {
+  es.addEventListener('run_finished', (e) => {
     const { status, outcome } = JSON.parse(e.data);
     renderOutcome(status, outcome);
-    try {
-      const stateRes = await fetch(`/api/runs/${data.id}`);
-      if (stateRes.ok) {
-        const finalState = await stateRes.json();
-        if (finalState.tokens?.total !== undefined) {
-          updateBudgets(finalState.iteration ?? 0, finalState.tokens.total);
-        }
-        renderAgentLedger(finalState.subAgents);
-      }
-    } catch { /* ignore */ }
     es.close();
     activeSource = null;
     updateRunButtonState();

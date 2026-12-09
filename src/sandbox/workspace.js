@@ -81,32 +81,7 @@ function unlockTree(currentDir) {
 function forceRemoveDir(dirPath) {
   if (!fs.existsSync(dirPath)) return;
   unlockTree(dirPath);
-  fs.rmSync(dirPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-}
-
-/**
- * Recursively copy `srcDir` to `destDir` with writable permissions (0o755 dirs, 0o644 files)
- * so locked 0o555/0o444 source entries never block copying on POSIX.
- * @param {string} srcDir
- * @param {string} destDir
- * @param {boolean} includeNodeModules
- */
-function copyTreeWritable(srcDir, destDir, includeNodeModules) {
-  fs.mkdirSync(destDir, { recursive: true, mode: 0o755 });
-  const entries = fs.readdirSync(srcDir, { withFileTypes: true });
-  for (const entry of entries) {
-    if (entry.name === '.git' || entry.name === '.tmp') continue;
-    if (!includeNodeModules && entry.name === 'node_modules') continue;
-
-    const srcPath = path.join(srcDir, entry.name);
-    const destPath = path.join(destDir, entry.name);
-    if (entry.isDirectory()) {
-      copyTreeWritable(srcPath, destPath, includeNodeModules);
-    } else if (entry.isFile()) {
-      fs.copyFileSync(srcPath, destPath);
-      fs.chmodSync(destPath, 0o644);
-    }
-  }
+  fs.rmSync(dirPath, { recursive: true, force: true });
 }
 
 /**
@@ -114,10 +89,18 @@ function copyTreeWritable(srcDir, destDir, includeNodeModules) {
  * @param {string} seedDir
  * @param {string} workspaceDir
  * @param {readonly string[]} protectedPaths
- * @param {boolean} [includeNodeModules]
  */
 function populateWorkspace(seedDir, workspaceDir, protectedPaths, includeNodeModules = false) {
-  copyTreeWritable(seedDir, workspaceDir, includeNodeModules);
+  fs.mkdirSync(workspaceDir, { recursive: true });
+  fs.cpSync(seedDir, workspaceDir, {
+    recursive: true,
+    filter: (src) => {
+      const base = path.basename(src);
+      if (base === '.git') return false;
+      if (!includeNodeModules && base === 'node_modules') return false;
+      return true;
+    },
+  });
   fs.mkdirSync(path.join(workspaceDir, '.tmp'), { recursive: true });
   lockProtectedTree(workspaceDir, protectedPaths);
 }
@@ -272,8 +255,7 @@ export function createWorkspace(seedDir, config, options = {}) {
       if (isProtectedDir(relParent, config.protectedPaths)) {
         fs.chmodSync(parentDir, 0o555);
       }
-      const relKey = relPath.replaceAll('\\', '/').replace(/^\.\//, '');
-      manifest[relKey] = computeFileHash(target);
+      manifest[normalizeRelPath(relPath)] = computeFileHash(target);
     },
 
     /**
@@ -294,8 +276,7 @@ export function createWorkspace(seedDir, config, options = {}) {
       if (fs.existsSync(parentDir) && isProtectedDir(relParent, config.protectedPaths)) {
         fs.chmodSync(parentDir, 0o555);
       }
-      const relKey = relPath.replaceAll('\\', '/').replace(/^\.\//, '');
-      delete manifest[relKey];
+      delete manifest[normalizeRelPath(relPath)];
     },
 
     /**
@@ -311,18 +292,6 @@ export function createWorkspace(seedDir, config, options = {}) {
     restoreFromSeed() {
       forceRemoveDir(workspaceDir);
       populateWorkspace(resolvedSeed, workspaceDir, config.protectedPaths);
-    },
-
-    /**
-     * Fork a child workspace from the parent's CURRENT directory state.
-     * @param {string} subId
-     */
-    fork(subId) {
-      return createWorkspace(workspaceDir, config, {
-        runId: `${runId}-sub-${subId}`,
-        baseDir,
-        includeNodeModules: true,
-      });
     },
 
     /**
