@@ -4,7 +4,7 @@ import { validatePatch } from './patch/validate.js';
 import { applyPatch } from './patch/apply.js';
 import { buildContext } from './context.js';
 import { buildBugInjectPrompt, buildPrompt, buildReproPrompt, extractRationale, formatStructuredFeedback, parseCannotFix } from './prompt.js';
-import { buildGaveUpReport, buildSuccessReport } from './report.js';
+import { buildGaveUpReport, buildSuccessReport, estimateCostUsd } from './report.js';
 
 /**
  * Compute SHA-256 hex digest of a string.
@@ -40,6 +40,8 @@ function failCountOf(summary) {
  *   testCommand: readonly string[],
  *   issueDescription?: string,
  *   injectBug?: boolean,
+ *   depth?: number,
+ *   focusTestFiles?: readonly string[],
  *   workspaceMeta?: { source: 'seed' | 'github', branch?: string, commitSha?: string | null },
  *   config: import('../config/schema.js').FixerConfig,
  *   workspace: import('./types.js').Workspace,
@@ -57,6 +59,8 @@ export async function runLoop(opts) {
     testCommand,
     issueDescription,
     injectBug = false,
+    depth = 0,
+    focusTestFiles,
     workspaceMeta,
     config,
     workspace,
@@ -113,6 +117,7 @@ export async function runLoop(opts) {
    */
   function finishGaveUp(reason, suggestion) {
     const remainingFailures = lastTestSummary?.failingNames ?? [];
+    state.estCostUsd = estimateCostUsd(state.tokens.input, state.tokens.output, config.costPer1kTokensUsd);
     const outcome = buildGaveUpReport({
       reason,
       iterationsUsed: state.iteration,
@@ -120,6 +125,7 @@ export async function runLoop(opts) {
       remainingFailures,
       attempts: state.attempts,
       suggestion,
+      subAgents: state.subAgents,
     });
     state.outcome = outcome;
     state.finishedAt = new Date().toISOString();
@@ -128,8 +134,57 @@ export async function runLoop(opts) {
     return state;
   }
 
+  /**
+   * Finalize a successful run: clean temp repro test, diff from seed, capture changedFiles, publish, and emit DONE.
+   * @param {number} iter
+   * @returns {Promise<import('./types.js').RunState>}
+   */
+  async function finishSuccess(iter) {
+    setPhase('PUBLISH', iter, 'running');
+    if (activeReproPath) {
+      workspace.removeReproTest?.(activeReproPath);
+      activeReproPath = null;
+    }
+    const { filesChanged, unifiedDiff } = workspace.diffFromSeed();
+    /** @type {Record<string, string>} */
+    const changedFiles = {};
+    for (const rel of filesChanged) {
+      if (workspace.fileExists(rel)) {
+        changedFiles[rel] = workspace.readFile(rel);
+      }
+    }
+
+    state.estCostUsd = estimateCostUsd(state.tokens.input, state.tokens.output, config.costPer1kTokensUsd);
+    const outcome = buildSuccessReport({
+      kind: 'success',
+      iterations: iter,
+      tokensUsed: state.tokens.total,
+      filesChanged,
+      unifiedDiff,
+      changedFiles,
+    });
+    state.outcome = outcome;
+
+    if (publisher) {
+      state.publish = await publisher.publish(state, outcome);
+      emit('published', {
+        mode: state.publish.mode,
+        prUrl: state.publish.prUrl,
+        patchUrl: state.publish.patchPath,
+        previewUrl: state.publish.previewPath,
+      });
+    }
+
+    state.finishedAt = new Date().toISOString();
+    setPhase('DONE', iter, 'succeeded');
+    emit('run_finished', { status: 'succeeded', outcome });
+    return state;
+  }
+
   /** @type {import('./types.js').TestSummary | undefined} */
   let lastTestSummary;
+  /** @type {string | null} */
+  let activeReproPath = null;
 
   try {
     emit('run_started', { seed, config });
@@ -221,8 +276,7 @@ export async function runLoop(opts) {
     lastTestSummary = baseline;
     emit('baseline', { summary: baseline, command: testCommand.join(' ') });
 
-    let activeReproPath = null;
-    const trimmedIssue = (issueDescription ?? '').trim();
+    const trimmedIssue = depth === 0 ? (issueDescription ?? '').trim() : '';
 
     if (trimmedIssue) {
       setPhase('REPRODUCE', 0, 'running');
@@ -358,6 +412,7 @@ export async function runLoop(opts) {
         workspace,
         testSummary: lastTestSummary,
         config,
+        focusTestFiles,
       });
       let prompt = buildPrompt({
         seed,
@@ -609,36 +664,7 @@ export async function runLoop(opts) {
         attempt.result = 'tests_passed';
         attempt.durationMs = Date.now() - iterStart;
         state.attempts.push(attempt);
-
-        setPhase('PUBLISH', iter, 'running');
-        if (activeReproPath) {
-          workspace.removeReproTest?.(activeReproPath);
-          activeReproPath = null;
-        }
-        const { filesChanged, unifiedDiff } = workspace.diffFromSeed();
-        const outcome = buildSuccessReport({
-          kind: 'success',
-          iterations: iter,
-          tokensUsed: state.tokens.total,
-          filesChanged,
-          unifiedDiff,
-        });
-        state.outcome = outcome;
-
-        if (publisher) {
-          state.publish = await publisher.publish(state, outcome);
-          emit('published', {
-            mode: state.publish.mode,
-            prUrl: state.publish.prUrl,
-            patchUrl: state.publish.patchPath,
-            previewUrl: state.publish.previewPath,
-          });
-        }
-
-        state.finishedAt = new Date().toISOString();
-        setPhase('DONE', iter, 'succeeded');
-        emit('run_finished', { status: 'succeeded', outcome });
-        return state;
+        return finishSuccess(iter);
       }
 
       const prevFailingNames = lastTestSummary?.failingNames ?? [];

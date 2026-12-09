@@ -1,8 +1,8 @@
 /** @typedef {"queued" | "running" | "succeeded" | "gave_up" | "errored" | "cancelled"} RunStatus */
 
 /**
- * @typedef {"INIT" | "BASELINE_TEST" | "REPRODUCE" | "PROPOSE" | "VALIDATE" | "APPLY"
- *   | "TEST" | "EVALUATE" | "PUBLISH" | "DONE"} Phase
+ * @typedef {"INIT" | "BASELINE_TEST" | "REPRODUCE" | "SPLIT" | "PROPOSE" | "VALIDATE" | "APPLY"
+ *   | "TEST" | "EVALUATE" | "MERGE" | "PUBLISH" | "DONE"} Phase
  */
 
 /**
@@ -49,6 +49,19 @@
  * @property {number} tokensUsed
  * @property {string[]} filesChanged
  * @property {string} unifiedDiff
+ * @property {Record<string, string>} [changedFiles]
+ */
+
+/**
+ * @typedef {Object} SubAgentSummary
+ * @property {string} id
+ * @property {string[]} testFiles
+ * @property {number} budget
+ * @property {number} tokensUsed
+ * @property {RunStatus} status
+ * @property {string[]} filesChanged
+ * @property {number} estCostUsd
+ * @property {string} [reason]
  */
 
 /**
@@ -62,6 +75,7 @@
  * @property {string[]} whatWasTried
  * @property {{ iteration: number, paths: string[], rule: string }[]} blockedAttempts
  * @property {string} suggestion
+ * @property {SubAgentSummary[]} [subAgents]
  */
 
 /**
@@ -92,6 +106,8 @@
  * @property {number} iteration
  * @property {{ input: number, output: number, total: number }} tokens
  * @property {AttemptLog[]} attempts
+ * @property {SubAgentSummary[]} [subAgents]
+ * @property {number} [estCostUsd]
  * @property {number} [bestFailingCount]
  * @property {SuccessReport | GaveUpReport} [outcome]
  * @property {{ mode: "pr" | "dry-run", prUrl?: string, patchPath: string, previewPath: string }} [publish]
