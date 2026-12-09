@@ -7,6 +7,7 @@ import { createPublisher } from '../sandbox/github.js';
 import { fetchAndPrepareRepo, fetchRepoBranches, parseGitHubRepoUrl, resolveIssueDescription } from '../sandbox/repoFetcher.js';
 import { runLoop } from '../engine/runLoop.js';
 import { createGeminiProvider } from '../engine/providers/gemini.js';
+import { withMinInterval } from '../engine/providers/rateLimit.js';
 import { createRunEventStream } from './sse.js';
 
 /**
@@ -162,10 +163,13 @@ export function createRunManager(opts) {
 
       const provider = providerFactory
         ? providerFactory(targetName, config)
-        : createGeminiProvider({
-            apiKey: env.GEMINI_API_KEY ?? '',
-            model: config.model,
-          });
+        : withMinInterval(
+            createGeminiProvider({
+              apiKey: env.GEMINI_API_KEY ?? '',
+              model: config.model,
+            }),
+            config.providerMinIntervalMs ?? 0,
+          );
 
       let issueDescription;
       if (entry.issue) {

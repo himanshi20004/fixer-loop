@@ -7,6 +7,7 @@ import { checkSyntax, runTests } from '../src/sandbox/exec.js';
 import { runLoop } from '../src/engine/runLoop.js';
 import { createMockProvider } from '../src/engine/providers/mock.js';
 import { createGeminiProvider } from '../src/engine/providers/gemini.js';
+import { withMinInterval } from '../src/engine/providers/rateLimit.js';
 import { loadSeeds } from '../src/server/runs.js';
 import { runRedTeam } from './redteam.js';
 
@@ -220,7 +221,10 @@ function makeProvider(providerMode, seedName, config) {
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is required for --provider live');
   }
-  return createGeminiProvider({ apiKey, model: config.model });
+  return withMinInterval(
+    createGeminiProvider({ apiKey, model: config.model }),
+    config.providerMinIntervalMs ?? 0,
+  );
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
