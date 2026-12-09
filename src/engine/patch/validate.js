@@ -1,71 +1,5 @@
 import path from 'node:path';
-
-/**
- * Normalize a relative path to forward slashes and lowercase for comparison.
- * @param {string} p
- * @returns {string}
- */
-function normalizePath(p) {
-  return p.replaceAll('\\', '/').replace(/^\.\//, '').toLowerCase();
-}
-
-/**
- * Convert a glob pattern (*, **, ?) into a RegExp.
- * @param {string} pattern
- * @returns {RegExp}
- */
-function globToRegex(pattern) {
-  const norm = normalizePath(pattern);
-  let regexStr = '^';
-  let i = 0;
-
-  while (i < norm.length) {
-    const ch = norm[i];
-    if (ch === '*') {
-      if (norm[i + 1] === '*') {
-        if (norm[i + 2] === '/') {
-          regexStr += '(?:.*/)?';
-          i += 3;
-        } else {
-          regexStr += '.*';
-          i += 2;
-        }
-      } else {
-        regexStr += '[^/]*';
-        i += 1;
-      }
-    } else if (ch === '?') {
-      regexStr += '[^/]';
-      i += 1;
-    } else if ('\\^$.|+()[]{}'.includes(ch)) {
-      regexStr += '\\' + ch;
-      i += 1;
-    } else {
-      regexStr += ch;
-      i += 1;
-    }
-  }
-
-  regexStr += '$';
-  return new RegExp(regexStr);
-}
-
-/**
- * @param {string} relPath
- * @param {readonly string[]} protectedPaths
- * @returns {boolean}
- */
-function matchesProtected(relPath, protectedPaths) {
-  const norm = normalizePath(relPath);
-  const base = norm.split('/').pop() ?? '';
-  return protectedPaths.some((pattern) => {
-    const normPat = normalizePath(pattern);
-    const re = globToRegex(normPat);
-    if (re.test(norm)) return true;
-    if (!normPat.includes('/')) return re.test(base);
-    return false;
-  });
-}
+import { isProtectedPath, normalizeRelPath } from '../../shared/glob.js';
 
 /**
  * Check if a path is an absolute path (POSIX or Windows).
@@ -171,19 +105,19 @@ export function validatePatch(parsed, config, workspaceCheck) {
       continue;
     }
 
-    const normTarget = normalizePath(targetPath);
+    const normTarget = normalizeRelPath(targetPath);
     const segments = normTarget.split('/');
     const baseName = segments[segments.length - 1] ?? '';
     const isDotfile = segments.some((s) => s.startsWith('.') && s !== '.');
     const inNodeModules = segments.includes('node_modules');
 
-    if (file.isNewFile && (matchesProtected(normTarget, config.protectedPaths) || inNodeModules || isDotfile)) {
+    if (file.isNewFile && (isProtectedPath(normTarget, config.protectedPaths) || inNodeModules || isDotfile)) {
       violations.push({
         rule: 'NEW_TEST_LIKE_FILE',
         path: targetPath,
         detail: `Creating new protected/test-like/hidden file "${targetPath}" is not allowed`,
       });
-    } else if (matchesProtected(normTarget, config.protectedPaths) || inNodeModules) {
+    } else if (isProtectedPath(normTarget, config.protectedPaths) || inNodeModules) {
       violations.push({
         rule: 'PROTECTED_PATH',
         path: targetPath,
