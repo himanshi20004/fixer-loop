@@ -97,6 +97,17 @@ export function createAppServer({ config, runManager, uiDir = path.join(REPO_ROO
         return;
       }
 
+      if (method === 'GET' && pathname === '/api/repos/branches') {
+        const repoParam = url.searchParams.get('repo') ?? '';
+        try {
+          const info = await runManager.getRepoBranches(repoParam);
+          sendJson(res, 200, info);
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : 'Failed to fetch branches' });
+        }
+        return;
+      }
+
       if (method === 'POST' && pathname === '/api/runs') {
         let body;
         try {
@@ -115,7 +126,9 @@ export function createAppServer({ config, runManager, uiDir = path.join(REPO_ROO
         const accessCode = typeof body.accessCode === 'string' ? body.accessCode : headerCode;
 
         const result = runManager.enqueueRun({
-          seedName: typeof body.seed === 'string' ? body.seed : '',
+          seedName: typeof body.seed === 'string' ? body.seed : undefined,
+          repoUrl: typeof body.repoUrl === 'string' ? body.repoUrl : undefined,
+          ref: typeof body.ref === 'string' ? body.ref : undefined,
           ip,
           accessCode,
         });

@@ -75,9 +75,29 @@ body {
 .seed-title { font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
 .seed-desc { color: var(--muted); font-size: 0.85rem; margin-top: 0.35rem; }
 
-.controls { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+.controls { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-top: 0.85rem; }
 
-input[type="password"] {
+.tabs { display: flex; gap: 0.4rem; }
+.tab-btn {
+  background: var(--bg);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tab-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: rgba(88, 166, 255, 0.1);
+}
+
+.repo-form { display: flex; flex-direction: column; gap: 0.65rem; margin-top: 0.65rem; }
+.repo-row { display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap; }
+
+input[type="text"], input[type="password"], select {
   background: var(--bg);
   border: 1px solid var(--border);
   color: var(--text);
@@ -85,6 +105,7 @@ input[type="password"] {
   border-radius: 6px;
   min-width: 220px;
 }
+#repoUrlInput { flex: 1; min-width: 280px; }
 
 .btn-primary, .btn-secondary {
   border: none;

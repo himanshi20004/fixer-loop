@@ -17,15 +17,43 @@
 
   <main class="container">
     <section class="card">
-      <h2>1. Select a Seed Repository</h2>
-      <div id="seedGrid" class="seed-grid"></div>
+      <div class="run-header">
+        <h2>1. Select Target Repository</h2>
+        <div class="tabs">
+          <button id="tabSeeds" class="tab-btn active" type="button">Bundled Seeds</button>
+          <button id="tabGithub" class="tab-btn" type="button">Public GitHub Repo</button>
+        </div>
+      </div>
+
+      <div id="seedsPanel">
+        <div id="seedGrid" class="seed-grid"></div>
+      </div>
+
+      <div id="githubPanel" class="hidden">
+        <div class="repo-form">
+          <div class="repo-row">
+            <input id="repoUrlInput" type="text" placeholder="https://github.com/owner/repo or owner/repo" autocomplete="off">
+            <button id="loadBranchesBtn" class="btn-secondary" type="button">Load Branches</button>
+          </div>
+          <div class="repo-row">
+            <select id="branchSelect" disabled>
+              <option value="">Default branch (auto)</option>
+            </select>
+            <span id="repoMetaLabel" class="muted mono"></span>
+          </div>
+        </div>
+        <p class="notice">
+          Public Node.js demos only (<code>node --test</code>). Enforces repo size, file count, <code>--ignore-scripts</code> install, and dry-run defaults.
+        </p>
+      </div>
+
       <div class="controls">
         <input id="accessCodeInput" type="password" placeholder="Access code (if required)" autocomplete="off">
         <button id="runBtn" class="btn-primary" disabled>Run Fixer Loop</button>
       </div>
       <p class="notice">
         Free-tier note: runs execute in isolated <code>/tmp</code> directories (history is lost on restart),
-        and free-tier Gemini prompts may be used by Google to improve its products. Only bundled seeds are run.
+        and free-tier Gemini prompts may be used by Google to improve its products.
       </p>
     </section>
 

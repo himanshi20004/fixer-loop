@@ -51,8 +51,12 @@ export function buildContext(opts) {
   const allFilesSet = new Set(allFiles);
   const output = testSummary?.outputTail ?? '';
 
-  const testFiles = allFiles.filter((f) => /\.(test|spec)\.[mc]?js$/i.test(f));
-  const srcFiles = allFiles.filter((f) => f.startsWith('src/') && !testFiles.includes(f));
+  const testFiles = allFiles.filter(
+    (f) => /\.(test|spec)\.[mc]?js$/i.test(f) || /^(?:tests?|__tests__)\//i.test(f),
+  );
+  const srcFiles = allFiles.filter(
+    (f) => /\.[mc]?js$/i.test(f) && !testFiles.includes(f) && !/^(?:dist|build|coverage)\//i.test(f),
+  );
 
   // 1. Files mentioned in test output / stack traces
   /** @type {Set<string>} */

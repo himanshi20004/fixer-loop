@@ -32,6 +32,11 @@ src/sandbox/ (temp dir isolation, chmod 444/555, SHA-256 integrity, process-grou
   1. `validatePatch` rejects `protectedPaths`, `NEW_TEST_LIKE_FILE`, `DELETES_FILE`, `PATH_TRAVERSAL`, `ABSOLUTE_PATH`, `SYMLINK`, `BINARY_PATCH`, `EXTENSION_NOT_ALLOWED`, `TOO_MANY_FILES`, and `PATCH_TOO_LARGE`.
   2. `workspace.js` locks protected files with `chmod 444` and protected directories with `chmod 555`.
   3. `integrity.js` verifies SHA-256 hashes of all protected files before and after every test run (`tamper_detected`).
+- **Public GitHub Repo Mode (`src/sandbox/repoFetcher.js`):**
+  - Accepts `https://github.com/<owner>/<repo>` (or `owner/repo`) with branch selection (`GET /api/repos/branches`).
+  - Downloads and extracts GitHub tarballs in pure Node (`zlib` + USTAR parser), skipping symlinks/traversal and enforcing `maxRepoSizeKb` (`10240` KB) and `maxRepoFiles` (`150`) derived from Render's 512 MB RAM ceiling.
+  - Installs dependencies with `npm ci --ignore-scripts --omit=optional` (capped at `installTimeoutMs: 30000` and `--max-old-space-size=192`) and runs allowlisted `node --test` (never arbitrary `package.json` scripts).
+  - Keeps dry-run `.patch` + `PR_PREVIEW.md` as the default; supports cross-repo fork PRs when `GITHUB_TOKEN` is configured.
 
 ---
 
@@ -75,7 +80,13 @@ All policy limits live in [`fixer.config.json`](fixer.config.json) with zero har
   "testTimeoutMs": 20000,
   "protectedPaths": ["*.test.*", "*.spec.*", "tests/**", "test/**", "fixer.config.json", "package.json"],
   "allowedExtensions": [".js", ".mjs", ".cjs"],
-  "model": "gemini-2.5-flash"
+  "model": "gemini-3.5-flash-lite",
+  "allowArbitraryRepos": true,
+  "maxRepoSizeKb": 10240,
+  "maxRepoFiles": 150,
+  "allowNpmInstall": true,
+  "installTimeoutMs": 30000,
+  "allowedTestRunners": ["node --test"]
 }
 ```
 

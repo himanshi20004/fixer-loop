@@ -484,4 +484,5 @@ Each phase corresponds to one feature branch and ends with a runnable checkpoint
 - **v1.0 (LOCKED):** default provider changed to Gemini free tier (`GeminiProvider`, `GEMINI_API_KEY`, `gemini-2.5-flash`); default `maxTokens` raised from 15,000 to 25,000; `CANNOT_FIX` added to `GaveUpReason`; spec locked.
 - **v1.1:** switched language/runtime from TypeScript to JavaScript (ESM on Node 22 LTS); removed `tsc`, `tsx`, and `tsconfig.json`; updated file extensions to `.js` and schema blocks to JSDoc typedefs.
 - **v1.2:** updated default `model` in `fixer.config.json` from `gemini-2.5-flash` to `gemini-3.5-flash-lite` (since `gemini-2.5-flash` returns HTTP 404 for new users), and made `thinkingConfig.thinkingBudget` opt-in because `gemini-3.5-flash-lite` rejects `thinkingBudget: 0` with HTTP 400.
+- **v1.3:** added optional public GitHub repository demo mode (`allowArbitraryRepos`, `maxRepoSizeKb`, `maxRepoFiles`, `allowNpmInstall`, `installTimeoutMs`, `allowedTestRunners` in `fixer.config.json`), tarball fetch/extraction in `src/sandbox/repoFetcher.js`, and branch selection in server/UI while keeping bundled seeds and dry-run default intact.
 ````

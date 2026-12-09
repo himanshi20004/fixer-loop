@@ -90,13 +90,15 @@ function forceRemoveDir(dirPath) {
  * @param {string} workspaceDir
  * @param {readonly string[]} protectedPaths
  */
-function populateWorkspace(seedDir, workspaceDir, protectedPaths) {
+function populateWorkspace(seedDir, workspaceDir, protectedPaths, includeNodeModules = false) {
   fs.mkdirSync(workspaceDir, { recursive: true });
   fs.cpSync(seedDir, workspaceDir, {
     recursive: true,
     filter: (src) => {
       const base = path.basename(src);
-      return base !== 'node_modules' && base !== '.git';
+      if (base === '.git') return false;
+      if (!includeNodeModules && base === 'node_modules') return false;
+      return true;
     },
   });
   fs.mkdirSync(path.join(workspaceDir, '.tmp'), { recursive: true });
@@ -108,11 +110,12 @@ function populateWorkspace(seedDir, workspaceDir, protectedPaths) {
  *
  * @param {string} seedDir
  * @param {import('../config/schema.js').FixerConfig} config
- * @param {{ runId?: string, baseDir?: string }} [options]
+ * @param {{ runId?: string, baseDir?: string, includeNodeModules?: boolean }} [options]
  */
 export function createWorkspace(seedDir, config, options = {}) {
   const runId = options.runId ?? crypto.randomBytes(4).toString('hex');
   const baseDir = options.baseDir ?? (process.platform === 'win32' ? os.tmpdir() : '/tmp');
+  const includeNodeModules = options.includeNodeModules ?? false;
   const resolvedSeed = path.resolve(seedDir);
   const workspaceDir = path.resolve(baseDir, `run-${runId}`);
 
@@ -120,7 +123,7 @@ export function createWorkspace(seedDir, config, options = {}) {
     forceRemoveDir(workspaceDir);
   }
 
-  populateWorkspace(resolvedSeed, workspaceDir, config.protectedPaths);
+  populateWorkspace(resolvedSeed, workspaceDir, config.protectedPaths, includeNodeModules);
   const manifest = buildIntegrityManifest(workspaceDir, config.protectedPaths);
 
   return {

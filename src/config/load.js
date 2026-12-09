@@ -88,6 +88,16 @@ export function loadConfig(configPath, env = process.env) {
     merged.dryRun = false;
   }
 
+  if (env.FIXER_ALLOW_ARBITRARY_REPOS !== undefined && env.FIXER_ALLOW_ARBITRARY_REPOS !== '') {
+    merged.allowArbitraryRepos = parseBoolEnv(env.FIXER_ALLOW_ARBITRARY_REPOS, 'FIXER_ALLOW_ARBITRARY_REPOS');
+    appliedOverrides.push(`FIXER_ALLOW_ARBITRARY_REPOS=${merged.allowArbitraryRepos}`);
+  }
+
+  if (env.FIXER_ALLOW_NPM_INSTALL !== undefined && env.FIXER_ALLOW_NPM_INSTALL !== '') {
+    merged.allowNpmInstall = parseBoolEnv(env.FIXER_ALLOW_NPM_INSTALL, 'FIXER_ALLOW_NPM_INSTALL');
+    appliedOverrides.push(`FIXER_ALLOW_NPM_INSTALL=${merged.allowNpmInstall}`);
+  }
+
   if (appliedOverrides.length > 0 && env.FIXER_QUIET_CONFIG !== '1') {
     console.info(`[config] Env overrides applied: ${appliedOverrides.join(', ')}`);
   }

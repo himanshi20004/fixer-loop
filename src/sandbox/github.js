@@ -75,16 +75,33 @@ export function createPublisher(opts) {
       }
 
       try {
-        const refData = await ghFetch(fetchFn, githubToken, `/repos/${githubRepo}/git/ref/heads/${baseBranch}`);
+        const upstreamRepo = githubRepo;
+        let pushRepo = upstreamRepo;
+        let headRef = `fixer-loop/${runState.id}`;
+
+        // If target repo is an external public repo (not our own GITHUB_REPO), fork it first
+        const viewer = await ghFetch(fetchFn, githubToken, '/user');
+        const tokenOwner = viewer.login;
+        const [targetOwner, targetName] = upstreamRepo.split('/');
+
+        if (tokenOwner && targetOwner && tokenOwner.toLowerCase() !== targetOwner.toLowerCase()) {
+          const forkRes = await ghFetch(fetchFn, githubToken, `/repos/${upstreamRepo}/forks`, {
+            method: 'POST',
+          });
+          pushRepo = forkRes.full_name || `${tokenOwner}/${targetName}`;
+          headRef = `${tokenOwner}:fixer-loop/${runState.id}`;
+        }
+
+        const refData = await ghFetch(fetchFn, githubToken, `/repos/${upstreamRepo}/git/ref/heads/${baseBranch}`);
         const baseSha = refData.object.sha;
 
-        const baseCommit = await ghFetch(fetchFn, githubToken, `/repos/${githubRepo}/git/commits/${baseSha}`);
+        const baseCommit = await ghFetch(fetchFn, githubToken, `/repos/${upstreamRepo}/git/commits/${baseSha}`);
         const baseTreeSha = baseCommit.tree.sha;
 
         const treeEntries = [];
         for (const relPath of report.filesChanged) {
           const content = readWorkspaceFile(relPath);
-          const blob = await ghFetch(fetchFn, githubToken, `/repos/${githubRepo}/git/blobs`, {
+          const blob = await ghFetch(fetchFn, githubToken, `/repos/${pushRepo}/git/blobs`, {
             method: 'POST',
             body: JSON.stringify({ content, encoding: 'utf-8' }),
           });
@@ -96,13 +113,13 @@ export function createPublisher(opts) {
           });
         }
 
-        const newTree = await ghFetch(fetchFn, githubToken, `/repos/${githubRepo}/git/trees`, {
+        const newTree = await ghFetch(fetchFn, githubToken, `/repos/${pushRepo}/git/trees`, {
           method: 'POST',
           body: JSON.stringify({ base_tree: baseTreeSha, tree: treeEntries }),
         });
 
         const commitMessage = `fix(${runState.seed}): automated repair (${runState.id})`;
-        const newCommit = await ghFetch(fetchFn, githubToken, `/repos/${githubRepo}/git/commits`, {
+        const newCommit = await ghFetch(fetchFn, githubToken, `/repos/${pushRepo}/git/commits`, {
           method: 'POST',
           body: JSON.stringify({
             message: commitMessage,
@@ -112,7 +129,7 @@ export function createPublisher(opts) {
         });
 
         const branchName = `fixer-loop/${runState.id}`;
-        await ghFetch(fetchFn, githubToken, `/repos/${githubRepo}/git/refs`, {
+        await ghFetch(fetchFn, githubToken, `/repos/${pushRepo}/git/refs`, {
           method: 'POST',
           body: JSON.stringify({
             ref: `refs/heads/${branchName}`,
@@ -120,11 +137,11 @@ export function createPublisher(opts) {
           }),
         });
 
-        const pr = await ghFetch(fetchFn, githubToken, `/repos/${githubRepo}/pulls`, {
+        const pr = await ghFetch(fetchFn, githubToken, `/repos/${upstreamRepo}/pulls`, {
           method: 'POST',
           body: JSON.stringify({
             title: commitMessage,
-            head: branchName,
+            head: headRef,
             base: baseBranch,
             body: renderPrBody({ runState, report }),
           }),

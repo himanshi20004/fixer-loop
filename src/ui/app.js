@@ -1,6 +1,14 @@
 const PHASES = ['INIT', 'BASELINE_TEST', 'PROPOSE', 'VALIDATE', 'APPLY', 'TEST', 'EVALUATE', 'PUBLISH', 'DONE'];
 
+const tabSeeds = document.getElementById('tabSeeds');
+const tabGithub = document.getElementById('tabGithub');
+const seedsPanel = document.getElementById('seedsPanel');
+const githubPanel = document.getElementById('githubPanel');
 const seedGrid = document.getElementById('seedGrid');
+const repoUrlInput = document.getElementById('repoUrlInput');
+const loadBranchesBtn = document.getElementById('loadBranchesBtn');
+const branchSelect = document.getElementById('branchSelect');
+const repoMetaLabel = document.getElementById('repoMetaLabel');
 const runBtn = document.getElementById('runBtn');
 const accessCodeInput = document.getElementById('accessCodeInput');
 const configBadge = document.getElementById('configBadge');
@@ -16,8 +24,9 @@ const tokenBar = document.getElementById('tokenBar');
 const timeline = document.getElementById('timeline');
 const outcomeSection = document.getElementById('outcomeSection');
 
+let mode = 'seeds'; // 'seeds' | 'github'
 let selectedSeed = null;
-let effectiveConfig = { maxIterations: 4, maxTokens: 25000 };
+let effectiveConfig = { maxIterations: 4, maxTokens: 25000, allowArbitraryRepos: true };
 let activeSource = null;
 let publishUrls = null;
 
@@ -27,6 +36,54 @@ function esc(str) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
 }
+
+function updateRunButtonState() {
+  if (mode === 'seeds') {
+    runBtn.disabled = !selectedSeed;
+  } else {
+    runBtn.disabled = !repoUrlInput.value.trim();
+  }
+}
+
+function setMode(nextMode) {
+  mode = nextMode;
+  tabSeeds.classList.toggle('active', mode === 'seeds');
+  tabGithub.classList.toggle('active', mode === 'github');
+  seedsPanel.classList.toggle('hidden', mode !== 'seeds');
+  githubPanel.classList.toggle('hidden', mode !== 'github');
+  updateRunButtonState();
+}
+
+tabSeeds.addEventListener('click', () => setMode('seeds'));
+tabGithub.addEventListener('click', () => setMode('github'));
+repoUrlInput.addEventListener('input', updateRunButtonState);
+
+loadBranchesBtn.addEventListener('click', async () => {
+  const repoUrl = repoUrlInput.value.trim();
+  if (!repoUrl) return;
+  loadBranchesBtn.disabled = true;
+  repoMetaLabel.textContent = 'Loading branches...';
+
+  try {
+    const res = await fetch(`/api/repos/branches?repo=${encodeURIComponent(repoUrl)}`);
+    const data = await res.json();
+    if (!res.ok) {
+      repoMetaLabel.textContent = data.error || 'Failed to load repository';
+      branchSelect.disabled = true;
+      return;
+    }
+
+    branchSelect.innerHTML = data.branches
+      .map((b) => `<option value="${esc(b)}" ${b === data.defaultBranch ? 'selected' : ''}>${esc(b)}</option>`)
+      .join('');
+    branchSelect.disabled = false;
+    repoMetaLabel.textContent = `${data.repo} · ${data.sizeKb} KB`;
+  } catch (err) {
+    repoMetaLabel.textContent = err instanceof Error ? err.message : 'Network error';
+  } finally {
+    loadBranchesBtn.disabled = false;
+  }
+});
 
 function renderPhaseBar(currentPhase) {
   phaseBar.innerHTML = PHASES.map(
@@ -120,6 +177,9 @@ async function init() {
   effectiveConfig = await cfgRes.json();
 
   configBadge.textContent = `maxIter=${effectiveConfig.maxIterations} · maxTokens=${effectiveConfig.maxTokens} · ${effectiveConfig.model}`;
+  if (effectiveConfig.allowArbitraryRepos === false) {
+    tabGithub.classList.add('hidden');
+  }
 
   seedGrid.innerHTML = seeds
     .map(
@@ -140,13 +200,15 @@ async function init() {
       seedGrid.querySelectorAll('.seed-card').forEach((c) => c.classList.remove('selected'));
       card.classList.add('selected');
       selectedSeed = card.dataset.seed;
-      runBtn.disabled = false;
+      updateRunButtonState();
     });
   }
 }
 
 runBtn.addEventListener('click', async () => {
-  if (!selectedSeed) return;
+  if (mode === 'seeds' && !selectedSeed) return;
+  if (mode === 'github' && !repoUrlInput.value.trim()) return;
+
   if (activeSource) {
     activeSource.close();
     activeSource = null;
@@ -158,13 +220,19 @@ runBtn.addEventListener('click', async () => {
   outcomeSection.classList.add('hidden');
   runSection.classList.remove('hidden');
 
+  const payload =
+    mode === 'seeds'
+      ? { seed: selectedSeed, accessCode: accessCodeInput.value || undefined }
+      : {
+          repoUrl: repoUrlInput.value.trim(),
+          ref: branchSelect.disabled ? undefined : branchSelect.value || undefined,
+          accessCode: accessCodeInput.value || undefined,
+        };
+
   const res = await fetch('/api/runs', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      seed: selectedSeed,
-      accessCode: accessCodeInput.value || undefined,
-    }),
+    body: JSON.stringify(payload),
   });
 
   const data = await res.json();
@@ -172,12 +240,13 @@ runBtn.addEventListener('click', async () => {
     statusBadge.textContent = 'error';
     statusBadge.className = 'badge err';
     addTimelineItem('Failed to start run', `HTTP ${res.status}`, 'err', data.error);
-    runBtn.disabled = false;
+    updateRunButtonState();
     return;
   }
 
   runIdLabel.textContent = `#${data.id}`;
-  runSeedLabel.textContent = `Seed: ${selectedSeed}`;
+  runSeedLabel.textContent =
+    mode === 'seeds' ? `Seed: ${selectedSeed}` : `Repo: ${repoUrlInput.value.trim()}${payload.ref ? `@${payload.ref}` : ''}`;
   statusBadge.textContent = data.status;
   statusBadge.className = 'badge';
   renderPhaseBar('INIT');
@@ -227,7 +296,7 @@ runBtn.addEventListener('click', async () => {
     renderOutcome(status, outcome);
     es.close();
     activeSource = null;
-    runBtn.disabled = false;
+    updateRunButtonState();
   });
 
   es.addEventListener('error', (e) => {

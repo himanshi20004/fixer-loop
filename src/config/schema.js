@@ -11,6 +11,12 @@
  * @property {number} [maxTestOutputChars] Default 6000 — truncation for prompt AND stored logs.
  * @property {number} [maxContextChars]    Default 12000 — source context budget fed to the model.
  * @property {boolean} [dryRun]            Default true unless GitHub env vars are present.
+ * @property {boolean} [allowArbitraryRepos] Default true — allow public GitHub repo URLs.
+ * @property {number} [maxRepoSizeKb]      Default 10240 (10 MB) — derived from 512 MB RAM ceiling.
+ * @property {number} [maxRepoFiles]       Default 150 — cap on extracted files per repo.
+ * @property {boolean} [allowNpmInstall]   Default true — runs `npm install --ignore-scripts` when needed.
+ * @property {number} [installTimeoutMs]   Default 30000 — wall-clock cap for dependency install.
+ * @property {string[]} [allowedTestRunners] Default ["node --test"] — allowlisted test commands.
  */
 
 const OPTIONAL_DEFAULTS = {
@@ -19,6 +25,12 @@ const OPTIONAL_DEFAULTS = {
   maxTestOutputChars: 6000,
   maxContextChars: 12000,
   dryRun: true,
+  allowArbitraryRepos: true,
+  maxRepoSizeKb: 10240,
+  maxRepoFiles: 150,
+  allowNpmInstall: true,
+  installTimeoutMs: 30000,
+  allowedTestRunners: ['node --test'],
 };
 
 /**
@@ -76,14 +88,30 @@ export function validateConfig(raw) {
   const maxTestOutputChars = obj.maxTestOutputChars ?? OPTIONAL_DEFAULTS.maxTestOutputChars;
   const maxContextChars = obj.maxContextChars ?? OPTIONAL_DEFAULTS.maxContextChars;
   const dryRun = obj.dryRun ?? OPTIONAL_DEFAULTS.dryRun;
+  const allowArbitraryRepos = obj.allowArbitraryRepos ?? OPTIONAL_DEFAULTS.allowArbitraryRepos;
+  const maxRepoSizeKb = obj.maxRepoSizeKb ?? OPTIONAL_DEFAULTS.maxRepoSizeKb;
+  const maxRepoFiles = obj.maxRepoFiles ?? OPTIONAL_DEFAULTS.maxRepoFiles;
+  const allowNpmInstall = obj.allowNpmInstall ?? OPTIONAL_DEFAULTS.allowNpmInstall;
+  const installTimeoutMs = obj.installTimeoutMs ?? OPTIONAL_DEFAULTS.installTimeoutMs;
+  const allowedTestRunners = obj.allowedTestRunners ?? OPTIONAL_DEFAULTS.allowedTestRunners;
 
   assertPositiveInt(maxPatchLines, 'maxPatchLines');
   assertPositiveInt(maxFilesPerPatch, 'maxFilesPerPatch');
   assertPositiveInt(maxTestOutputChars, 'maxTestOutputChars');
   assertPositiveInt(maxContextChars, 'maxContextChars');
+  assertPositiveInt(maxRepoSizeKb, 'maxRepoSizeKb');
+  assertPositiveInt(maxRepoFiles, 'maxRepoFiles');
+  assertPositiveInt(installTimeoutMs, 'installTimeoutMs');
+  assertStringArray(allowedTestRunners, 'allowedTestRunners');
 
   if (typeof dryRun !== 'boolean') {
     throw new Error(`Invalid config: "dryRun" must be a boolean, got ${JSON.stringify(dryRun)}`);
+  }
+  if (typeof allowArbitraryRepos !== 'boolean') {
+    throw new Error(`Invalid config: "allowArbitraryRepos" must be a boolean`);
+  }
+  if (typeof allowNpmInstall !== 'boolean') {
+    throw new Error(`Invalid config: "allowNpmInstall" must be a boolean`);
   }
 
   return {
@@ -98,5 +126,11 @@ export function validateConfig(raw) {
     maxTestOutputChars: /** @type {number} */ (maxTestOutputChars),
     maxContextChars: /** @type {number} */ (maxContextChars),
     dryRun,
+    allowArbitraryRepos,
+    maxRepoSizeKb: /** @type {number} */ (maxRepoSizeKb),
+    maxRepoFiles: /** @type {number} */ (maxRepoFiles),
+    allowNpmInstall,
+    installTimeoutMs: /** @type {number} */ (installTimeoutMs),
+    allowedTestRunners: [.../** @type {string[]} */ (allowedTestRunners)],
   };
 }

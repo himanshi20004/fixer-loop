@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { createWorkspace } from '../sandbox/workspace.js';
 import { runTests } from '../sandbox/exec.js';
 import { createPublisher } from '../sandbox/github.js';
+import { fetchAndPrepareRepo, fetchRepoBranches, parseGitHubRepoUrl } from '../sandbox/repoFetcher.js';
 import { runLoop } from '../engine/runLoop.js';
 import { createGeminiProvider } from '../engine/providers/gemini.js';
 import { createRunEventStream } from './sse.js';
@@ -40,6 +41,10 @@ export function loadSeeds(repoRoot) {
  *   repoRoot: string,
  *   runsOutDir: string,
  *   providerFactory?: (seedName: string, config: import('../config/schema.js').FixerConfig) => import('../engine/types.js').Provider,
+ *   repoFetcher?: {
+ *     fetchRepoBranches: typeof fetchRepoBranches,
+ *     fetchAndPrepareRepo: typeof fetchAndPrepareRepo,
+ *   },
  *   env?: Record<string, string | undefined>,
  *   maxRunsPerWindow?: number,
  *   windowMs?: number,
@@ -52,6 +57,7 @@ export function createRunManager(opts) {
     repoRoot,
     runsOutDir,
     providerFactory,
+    repoFetcher = { fetchRepoBranches, fetchAndPrepareRepo },
     env = process.env,
     maxRunsPerWindow = 3,
     windowMs = 10 * 60 * 1000,
@@ -109,18 +115,45 @@ export function createRunManager(opts) {
     activeRunId = runId;
     const seed = seedMap.get(entry.state.seed);
     let workspace;
+    let preparedRepo;
 
     try {
-      workspace = createWorkspace(seed.dir, config, { runId });
+      let targetDir;
+      let targetName;
+      let targetTestCommand;
+      let includeNodeModules = false;
+      let targetBranch = 'demo-base';
+
+      if (entry.repoRequest) {
+        preparedRepo = await repoFetcher.fetchAndPrepareRepo({
+          repoUrl: entry.repoRequest.repoUrl,
+          ref: entry.repoRequest.ref,
+          config,
+          runId,
+          githubToken: env.GITHUB_TOKEN,
+        });
+        targetDir = preparedRepo.dir;
+        targetName = preparedRepo.repo;
+        targetTestCommand = preparedRepo.testCommand;
+        includeNodeModules = preparedRepo.hasNodeModules;
+        targetBranch = preparedRepo.branch;
+      } else {
+        targetDir = seed.dir;
+        targetName = seed.name;
+        targetTestCommand = seed.testCommand;
+      }
+
+      workspace = createWorkspace(targetDir, config, { runId, includeNodeModules });
       const publisher = createPublisher({
         runsOutDir,
         githubToken: env.GITHUB_TOKEN,
-        githubRepo: env.GITHUB_REPO,
+        githubRepo: entry.repoRequest ? targetName : env.GITHUB_REPO,
+        baseBranch: entry.repoRequest ? targetBranch : 'demo-base',
         readWorkspaceFile: (relPath) => workspace.readFile(relPath),
       });
 
       const provider = providerFactory
-        ? providerFactory(seed.name, config)
+        ? providerFactory(targetName, config)
         : createGeminiProvider({
             apiKey: env.GEMINI_API_KEY ?? '',
             model: config.model,
@@ -128,8 +161,8 @@ export function createRunManager(opts) {
 
       const finalState = await runLoop({
         id: runId,
-        seed: seed.name,
-        testCommand: seed.testCommand,
+        seed: targetName,
+        testCommand: targetTestCommand,
         config,
         workspace,
         executor: { runTests },
@@ -172,6 +205,7 @@ export function createRunManager(opts) {
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
+      preparedRepo?.cleanup();
       activeRunId = null;
       void processQueue();
     }
@@ -190,17 +224,44 @@ export function createRunManager(opts) {
       };
     },
 
+    async getRepoBranches(repoUrl) {
+      if (!config.allowArbitraryRepos) {
+        throw new Error('Arbitrary public GitHub repositories are disabled by policy');
+      }
+      return repoFetcher.fetchRepoBranches({
+        repoUrl,
+        maxRepoSizeKb: config.maxRepoSizeKb ?? 10240,
+        githubToken: env.GITHUB_TOKEN,
+      });
+    },
+
     /**
-     * Validate and enqueue a new run.
-     * @param {{ seedName: string, ip?: string, accessCode?: string }} params
+     * Validate and enqueue a new run (either a bundled seed or a public GitHub repo).
+     * @param {{ seedName?: string, repoUrl?: string, ref?: string, ip?: string, accessCode?: string }} params
      */
-    enqueueRun({ seedName, ip = '127.0.0.1', accessCode }) {
+    enqueueRun({ seedName, repoUrl, ref, ip = '127.0.0.1', accessCode }) {
       if (env.ACCESS_CODE && accessCode !== env.ACCESS_CODE) {
         return { ok: false, statusCode: 401, error: 'Invalid or missing ACCESS_CODE' };
       }
 
-      if (!seedName || !seedMap.has(seedName)) {
-        return { ok: false, statusCode: 400, error: `Unknown seed: ${seedName}` };
+      let targetLabel;
+      let repoRequest = null;
+
+      if (repoUrl && repoUrl.trim()) {
+        if (!config.allowArbitraryRepos) {
+          return { ok: false, statusCode: 403, error: 'Arbitrary public GitHub repositories are disabled by policy' };
+        }
+        try {
+          const parsed = parseGitHubRepoUrl(repoUrl);
+          targetLabel = ref ? `${parsed.slug}@${ref.trim()}` : parsed.slug;
+          repoRequest = { repoUrl: repoUrl.trim(), ref: ref?.trim() || undefined };
+        } catch (err) {
+          return { ok: false, statusCode: 400, error: err instanceof Error ? err.message : 'Invalid repository URL' };
+        }
+      } else if (seedName && seedMap.has(seedName)) {
+        targetLabel = seedName;
+      } else {
+        return { ok: false, statusCode: 400, error: seedName ? `Unknown seed: ${seedName}` : 'Provide either seed or repoUrl' };
       }
 
       if (!checkRateLimit(ip)) {
@@ -219,7 +280,7 @@ export function createRunManager(opts) {
       /** @type {import('../engine/types.js').RunState} */
       const state = {
         id,
-        seed: seedName,
+        seed: targetLabel,
         status: 'queued',
         phase: 'INIT',
         startedAt: new Date().toISOString(),
@@ -230,7 +291,7 @@ export function createRunManager(opts) {
       };
 
       const stream = createRunEventStream({ heartbeatMs });
-      runs.set(id, { state, stream });
+      runs.set(id, { state, stream, repoRequest });
       queue.push(id);
       const position = activeRunId === null && queue.length === 1 ? 0 : queue.length;
 

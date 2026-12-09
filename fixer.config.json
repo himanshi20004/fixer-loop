@@ -15,5 +15,13 @@
     ".mjs",
     ".cjs"
   ],
-  "model": "gemini-3.5-flash-lite"
+  "model": "gemini-3.5-flash-lite",
+  "allowArbitraryRepos": true,
+  "maxRepoSizeKb": 10240,
+  "maxRepoFiles": 150,
+  "allowNpmInstall": true,
+  "installTimeoutMs": 30000,
+  "allowedTestRunners": [
+    "node --test"
+  ]
 }
