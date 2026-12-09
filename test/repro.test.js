@@ -163,3 +163,99 @@ describe('runLoop reproduction phase', () => {
     }
   });
 });
+
+describe('runLoop transparent events & demo bug injection', () => {
+  it('emits workspace_ready and baseline command for an already_passing repo', async () => {
+    const repoDir = makeUntestedBugRepo();
+    const ws = createWorkspace(repoDir, CONFIG, { runId: 'already1' });
+    const events = [];
+
+    try {
+      const result = await runLoop({
+        id: 'already1',
+        seed: 'owner/healthy-repo',
+        testCommand: ['node', '--test', 'test/*.test.js'],
+        workspaceMeta: { source: 'github', branch: 'main', commitSha: 'abcdef1234567' },
+        config: CONFIG,
+        workspace: ws,
+        executor: { runTests },
+        provider: createMockProvider([]),
+        onEvent: (ev) => events.push(ev),
+      });
+
+      assert.equal(result.status, 'succeeded');
+      assert.equal(result.outcome.kind, 'already_passing');
+      const wsEv = events.find((e) => e.type === 'workspace_ready');
+      assert.ok(wsEv);
+      assert.equal(wsEv.source, 'github');
+      assert.equal(wsEv.commitSha, 'abcdef1234567');
+      assert.equal(wsEv.injectBug, false);
+
+      const baseEv = events.find((e) => e.type === 'baseline');
+      assert.equal(baseEv.command, 'node --test test/*.test.js');
+      assert.equal(baseEv.summary.passed, true);
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('injects a synthetic bug in demo mode, fails baseline, and repairs it with a non-empty final diff', async () => {
+    const repoDir = makeUntestedBugRepo();
+    const ws = createWorkspace(repoDir, CONFIG, { runId: 'inject1' });
+    const events = [];
+
+    const injectDiff = [
+      'Break add() by changing + to -.',
+      '```diff',
+      '--- a/src/calc.js',
+      '+++ b/src/calc.js',
+      '@@ -1,3 +1,3 @@',
+      ' export function add(a, b) {',
+      '-  return a + b;',
+      '+  return a - b;',
+      ' }',
+      '```',
+    ].join('\n');
+
+    const repairDiff = [
+      'Restore + operator in add().',
+      '```diff',
+      '--- a/src/calc.js',
+      '+++ b/src/calc.js',
+      '@@ -1,3 +1,3 @@',
+      ' export function add(a, b) {',
+      '-  return a - b;',
+      '+  return a + b;',
+      ' }',
+      '```',
+    ].join('\n');
+
+    try {
+      const result = await runLoop({
+        id: 'inject1',
+        seed: 'owner/demo-repo',
+        testCommand: ['node', '--test', 'test/*.test.js'],
+        injectBug: true,
+        workspaceMeta: { source: 'github', branch: 'main', commitSha: '1234567abcdef' },
+        config: CONFIG,
+        workspace: ws,
+        executor: { runTests },
+        provider: createMockProvider([injectDiff, repairDiff]),
+        onEvent: (ev) => events.push(ev),
+      });
+
+      const injEv = events.find((e) => e.type === 'bug_injected');
+      assert.ok(injEv);
+      assert.equal(injEv.ok, true);
+      assert.deepEqual(injEv.files, ['src/calc.js']);
+
+      assert.equal(result.baseline.passed, false);
+      assert.equal(result.status, 'succeeded');
+      assert.equal(result.outcome.kind, 'success');
+      assert.deepEqual(result.outcome.filesChanged, ['src/calc.js']);
+      assert.match(result.outcome.unifiedDiff, /return a \+ b/);
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+});

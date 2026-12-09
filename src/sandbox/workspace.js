@@ -125,12 +125,28 @@ export function createWorkspace(seedDir, config, options = {}) {
 
   populateWorkspace(resolvedSeed, workspaceDir, config.protectedPaths, includeNodeModules);
   const manifest = buildIntegrityManifest(workspaceDir, config.protectedPaths);
+  /** @type {Map<string, string> | null} */
+  let customDiffBase = null;
 
   return {
     id: runId,
     dir: workspaceDir,
     seedDir: resolvedSeed,
     manifest,
+
+    /**
+     * Snapshot current workspace files as the base for diffFromSeed()
+     * (used after synthetic bug injection so the final diff reflects the repair).
+     */
+    rebaseDiffToCurrent() {
+      customDiffBase = new Map();
+      for (const rel of listAllFiles(workspaceDir)) {
+        customDiffBase.set(
+          rel,
+          fs.readFileSync(path.join(workspaceDir, rel), 'utf8').replaceAll('\r\n', '\n'),
+        );
+      }
+    },
 
     readFile(relPath) {
       return fs.readFileSync(path.resolve(workspaceDir, relPath), 'utf8');
@@ -187,16 +203,20 @@ export function createWorkspace(seedDir, config, options = {}) {
     },
 
     diffFromSeed() {
-      const seedFiles = new Set(listAllFiles(resolvedSeed));
       const workFiles = new Set(listAllFiles(workspaceDir));
-      const allFiles = [...new Set([...seedFiles, ...workFiles])].sort();
+      const baseFiles = customDiffBase
+        ? new Set(customDiffBase.keys())
+        : new Set(listAllFiles(resolvedSeed));
+      const allFiles = [...new Set([...baseFiles, ...workFiles])].sort();
       const filesChanged = [];
       const chunks = [];
 
       for (const rel of allFiles) {
-        const oldText = seedFiles.has(rel)
-          ? fs.readFileSync(path.join(resolvedSeed, rel), 'utf8').replaceAll('\r\n', '\n')
-          : '';
+        const oldText = customDiffBase
+          ? (customDiffBase.get(rel) ?? '')
+          : baseFiles.has(rel)
+            ? fs.readFileSync(path.join(resolvedSeed, rel), 'utf8').replaceAll('\r\n', '\n')
+            : '';
         const newText = workFiles.has(rel)
           ? fs.readFileSync(path.join(workspaceDir, rel), 'utf8').replaceAll('\r\n', '\n')
           : '';

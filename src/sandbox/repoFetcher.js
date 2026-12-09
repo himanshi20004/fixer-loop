@@ -237,10 +237,17 @@ export async function fetchRepoBranches(opts) {
     headers: ghHeaders(githubToken),
   });
   let branches = [meta.default_branch];
+  /** @type {Record<string, string>} */
+  const branchShas = {};
   if (branchRes.ok) {
     const list = await branchRes.json();
     if (Array.isArray(list) && list.length > 0) {
       branches = list.map((b) => b.name).filter(Boolean);
+      for (const b of list) {
+        if (b?.name && b?.commit?.sha) {
+          branchShas[b.name] = b.commit.sha;
+        }
+      }
     }
   }
 
@@ -249,6 +256,7 @@ export async function fetchRepoBranches(opts) {
     defaultBranch: meta.default_branch,
     sizeKb: meta.size ?? 0,
     branches,
+    branchShas,
   };
 }
 
@@ -404,6 +412,7 @@ export async function fetchAndPrepareRepo(opts) {
 
   const meta = await fetchRepoBranches({ repoUrl, maxRepoSizeKb, fetchFn, githubToken });
   const branch = ref?.trim() || meta.defaultBranch;
+  const commitSha = meta.branchShas?.[branch] ?? null;
   const { owner, repo, slug } = parseGitHubRepoUrl(repoUrl);
 
   const tarballRes = await fetchFn(
@@ -452,6 +461,7 @@ export async function fetchAndPrepareRepo(opts) {
   return {
     repo: slug,
     branch,
+    commitSha,
     dir: repoDir,
     hasNodeModules,
     testCommand: ['node', '--test'],

@@ -9,7 +9,9 @@ const repoUrlInput = document.getElementById('repoUrlInput');
 const loadBranchesBtn = document.getElementById('loadBranchesBtn');
 const branchSelect = document.getElementById('branchSelect');
 const repoMetaLabel = document.getElementById('repoMetaLabel');
+const injectBugCheckbox = document.getElementById('injectBugCheckbox');
 const issueInput = document.getElementById('issueInput');
+const themeToggle = document.getElementById('themeToggle');
 const runBtn = document.getElementById('runBtn');
 const accessCodeInput = document.getElementById('accessCodeInput');
 const configBadge = document.getElementById('configBadge');
@@ -30,6 +32,26 @@ let selectedSeed = null;
 let effectiveConfig = { maxIterations: 4, maxTokens: 25000, allowArbitraryRepos: true };
 let activeSource = null;
 let publishUrls = null;
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeToggle.textContent = theme === 'light' ? '🌙 Dark' : '☀ Light';
+  try {
+    localStorage.setItem('fixer-theme', theme);
+  } catch { /* ignore */ }
+}
+
+themeToggle.addEventListener('click', () => {
+  const current = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  applyTheme(current === 'light' ? 'dark' : 'light');
+});
+
+try {
+  const savedTheme = localStorage.getItem('fixer-theme');
+  if (savedTheme === 'light' || savedTheme === 'dark') {
+    applyTheme(savedTheme);
+  }
+} catch { /* ignore */ }
 
 function esc(str) {
   return String(str)
@@ -101,7 +123,7 @@ function updateBudgets(iteration, tokensTotal) {
   tokenBar.style.width = `${Math.min(100, (tokensTotal / maxTok) * 100)}%`;
 }
 
-function addTimelineItem(title, badgeText, badgeClass, detail = '') {
+function addTimelineItem(title, badgeText, badgeClass, detail = '', extraHtml = '') {
   const div = document.createElement('div');
   div.className = 'timeline-item';
   div.innerHTML = `
@@ -110,8 +132,22 @@ function addTimelineItem(title, badgeText, badgeClass, detail = '') {
       <span class="badge ${badgeClass}">${esc(badgeText)}</span>
     </div>
     ${detail ? `<div class="muted" style="margin-top:0.3rem">${esc(detail)}</div>` : ''}
+    ${extraHtml}
   `;
   timeline.appendChild(div);
+}
+
+function renderLogDetails(summaryLabel, outputTail, isDiff = false) {
+  if (!outputTail) return '';
+  const body = isDiff
+    ? `<div class="diff-box" style="margin-top:0.4rem">${formatDiffHtml(outputTail)}</div>`
+    : `<pre class="log-box">${esc(outputTail)}</pre>`;
+  return `
+    <details class="log-details">
+      <summary>${esc(summaryLabel)}</summary>
+      ${body}
+    </details>
+  `;
 }
 
 function formatDiffHtml(diffText) {
@@ -130,6 +166,17 @@ function renderOutcome(status, outcome) {
   outcomeSection.classList.remove('hidden');
 
   if (status === 'succeeded') {
+    if (outcome.kind === 'already_passing') {
+      outcomeSection.innerHTML = `
+        <div class="run-header">
+          <h2>Outcome: No Fix Needed (All Baseline Tests Passed)</h2>
+          <span class="badge ok">already_passing</span>
+        </div>
+        <p>All existing unit tests passed on the baseline run, so no code changes or LLM tokens were needed.</p>
+      `;
+      return;
+    }
+
     const prLink =
       publishUrls?.prUrl
         ? `<a class="btn-primary" href="${esc(publishUrls.prUrl)}" target="_blank" rel="noopener">View GitHub PR</a>`
@@ -229,6 +276,7 @@ runBtn.addEventListener('click', async () => {
           repoUrl: repoUrlInput.value.trim(),
           ref: branchSelect.disabled ? undefined : branchSelect.value || undefined,
           issue: issueVal,
+          injectBug: injectBugCheckbox.checked,
           accessCode: accessCodeInput.value || undefined,
         };
 
@@ -266,10 +314,44 @@ runBtn.addEventListener('click', async () => {
     updateBudgets(ev.iteration, Number(tokenLabel.textContent.split('/')[0].trim()) || 0);
   });
 
+  es.addEventListener('workspace_ready', (e) => {
+    const ev = JSON.parse(e.data);
+    const shortSha = ev.commitSha ? ` @ ${ev.commitSha.slice(0, 7)}` : '';
+    const origin =
+      ev.source === 'github'
+        ? `GitHub (${ev.seed}${ev.branch ? `#${ev.branch}` : ''}${shortSha})`
+        : `Bundled seed (${ev.seed})`;
+    const modeLabel = ev.injectBug ? 'demo: synthetic bug injection' : 'as-is';
+    addTimelineItem('Workspace setup', ev.source, '', `${origin} · mode: ${modeLabel} · cmd: ${ev.command}`);
+  });
+
+  es.addEventListener('bug_injected', (e) => {
+    const ev = JSON.parse(e.data);
+    if (!ev.ok) {
+      addTimelineItem('Synthetic bug injection', 'skipped', 'warn', ev.reason || 'Could not inject bug');
+      return;
+    }
+    addTimelineItem(
+      'Synthetic bug injected (Demo Mode)',
+      `${ev.files?.join(', ') || 'source'}`,
+      'warn',
+      ev.rationale,
+      renderLogDetails('View injected bug diff', ev.diff, true),
+    );
+  });
+
   es.addEventListener('baseline', (e) => {
-    const { summary } = JSON.parse(e.data);
+    const { summary, command } = JSON.parse(e.data);
+    const counts = summary.tests ? `${summary.tests.passed}/${summary.tests.total} passed` : '';
     const label = summary.passed ? 'passed' : summary.timedOut ? 'timed out' : `${summary.tests?.failed ?? '?'} failing`;
-    addTimelineItem('Baseline test run', label, summary.passed ? 'ok' : 'warn', summary.failingNames.join(', '));
+    const detailParts = [command ? `Command: ${command}` : '', counts, summary.failingNames.join(', ')].filter(Boolean);
+    addTimelineItem(
+      'Baseline test run',
+      label,
+      summary.passed ? 'ok' : 'warn',
+      detailParts.join(' · '),
+      renderLogDetails('View baseline test output', summary.outputTail),
+    );
   });
 
   es.addEventListener('repro_result', (e) => {
@@ -292,9 +374,17 @@ runBtn.addEventListener('click', async () => {
   });
 
   es.addEventListener('tests_result', (e) => {
-    const { iteration, summary } = JSON.parse(e.data);
+    const { iteration, summary, command } = JSON.parse(e.data);
+    const counts = summary.tests ? `${summary.tests.passed}/${summary.tests.total} passed` : '';
     const label = summary.passed ? 'all green' : summary.timedOut ? 'timeout' : `${summary.tests?.failed ?? '?'} failing`;
-    addTimelineItem(`Iteration ${iteration} · Tests`, label, summary.passed ? 'ok' : 'warn', summary.failingNames.join(', '));
+    const detailParts = [command ? `Command: ${command}` : '', counts, summary.failingNames.join(', ')].filter(Boolean);
+    addTimelineItem(
+      `Iteration ${iteration} · Tests`,
+      label,
+      summary.passed ? 'ok' : 'warn',
+      detailParts.join(' · '),
+      renderLogDetails('View test output', summary.outputTail),
+    );
   });
 
   es.addEventListener('published', (e) => {

@@ -130,6 +130,7 @@ export function createAppServer({ config, runManager, uiDir = path.join(REPO_ROO
           repoUrl: typeof body.repoUrl === 'string' ? body.repoUrl : undefined,
           ref: typeof body.ref === 'string' ? body.ref : undefined,
           issue: typeof body.issue === 'string' ? body.issue : undefined,
+          injectBug: body.injectBug === true,
           ip,
           accessCode,
         });

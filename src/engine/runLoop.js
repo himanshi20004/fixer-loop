@@ -3,7 +3,7 @@ import { parseUnifiedDiff } from './patch/parse.js';
 import { validatePatch } from './patch/validate.js';
 import { applyPatch } from './patch/apply.js';
 import { buildContext } from './context.js';
-import { buildPrompt, buildReproPrompt, extractRationale, parseCannotFix } from './prompt.js';
+import { buildBugInjectPrompt, buildPrompt, buildReproPrompt, extractRationale, parseCannotFix } from './prompt.js';
 import { buildGaveUpReport, buildSuccessReport } from './report.js';
 
 /**
@@ -39,6 +39,8 @@ function failCountOf(summary) {
  *   seed: string,
  *   testCommand: readonly string[],
  *   issueDescription?: string,
+ *   injectBug?: boolean,
+ *   workspaceMeta?: { source: 'seed' | 'github', branch?: string, commitSha?: string | null },
  *   config: import('../config/schema.js').FixerConfig,
  *   workspace: import('./types.js').Workspace,
  *   executor: import('./types.js').Executor,
@@ -49,7 +51,20 @@ function failCountOf(summary) {
  * @returns {Promise<import('./types.js').RunState>}
  */
 export async function runLoop(opts) {
-  const { id, seed, testCommand, issueDescription, config, workspace, executor, provider, publisher, onEvent } = opts;
+  const {
+    id,
+    seed,
+    testCommand,
+    issueDescription,
+    injectBug = false,
+    workspaceMeta,
+    config,
+    workspace,
+    executor,
+    provider,
+    publisher,
+    onEvent,
+  } = opts;
 
   let eventId = 0;
   /**
@@ -119,6 +134,77 @@ export async function runLoop(opts) {
   try {
     emit('run_started', { seed, config });
     setPhase('INIT', 0, 'running');
+    emit('workspace_ready', {
+      source: workspaceMeta?.source ?? 'seed',
+      seed,
+      branch: workspaceMeta?.branch ?? null,
+      commitSha: workspaceMeta?.commitSha ?? null,
+      injectBug: Boolean(injectBug),
+      command: testCommand.join(' '),
+    });
+
+    if (injectBug) {
+      const injectCtx = buildContext({
+        workspace,
+        testSummary: {
+          passed: true,
+          exitCode: 0,
+          timedOut: false,
+          tests: null,
+          failingNames: [],
+          durationMs: 0,
+          outputTail: '',
+          integrityOk: true,
+        },
+        config,
+      });
+      const injectPrompt = buildBugInjectPrompt({ seed, context: injectCtx });
+      const remaining = config.maxTokens - state.tokens.total;
+      if (remaining - injectPrompt.estTokens < 600) {
+        return finishGaveUp('MAX_TOKENS');
+      }
+
+      let injectRes;
+      try {
+        injectRes = await provider.propose({
+          systemPrompt: injectPrompt.systemPrompt,
+          userPrompt: injectPrompt.userPrompt,
+          model: config.model,
+          maxOutputTokens: Math.min(1500, remaining - injectPrompt.estTokens),
+          iteration: 0,
+        });
+      } catch (err) {
+        emit('error', { message: err instanceof Error ? err.message : String(err) });
+        return finishGaveUp('PROVIDER_ERROR');
+      }
+
+      state.tokens.input += injectRes.inputTokens;
+      state.tokens.output += injectRes.outputTokens;
+      state.tokens.total += injectRes.totalTokens;
+
+      const parsedBug = parseUnifiedDiff(injectRes.text);
+      const bugValidation = validatePatch(parsedBug, config, workspace);
+      if (!bugValidation.ok) {
+        emit('bug_injected', {
+          ok: false,
+          reason: bugValidation.violations.map((v) => `${v.rule}: ${v.detail}`).join('; '),
+        });
+      } else {
+        const appliedBug = applyPatch(parsedBug, workspace);
+        if (appliedBug.ok) {
+          workspace.rebaseDiffToCurrent?.();
+          emit('bug_injected', {
+            ok: true,
+            files: bugValidation.files,
+            diff: parsedBug.raw,
+            rationale: extractRationale(injectRes.text),
+            tokens: injectRes.totalTokens,
+          });
+        } else {
+          emit('bug_injected', { ok: false, reason: appliedBug.error });
+        }
+      }
+    }
 
     // BASELINE_TEST
     setPhase('BASELINE_TEST', 0, 'running');
@@ -131,7 +217,7 @@ export async function runLoop(opts) {
     });
     state.baseline = baseline;
     lastTestSummary = baseline;
-    emit('baseline', { summary: baseline });
+    emit('baseline', { summary: baseline, command: testCommand.join(' ') });
 
     let activeReproPath = null;
     const trimmedIssue = (issueDescription ?? '').trim();
@@ -482,7 +568,7 @@ export async function runLoop(opts) {
         verifyIntegrity: () => workspace.verifyIntegrity(),
       });
       attempt.tests = testRes;
-      emit('tests_result', { iteration: iter, summary: testRes });
+      emit('tests_result', { iteration: iter, summary: testRes, command: testCommand.join(' ') });
 
       if (!testRes.integrityOk) {
         workspace.restoreFromSeed();

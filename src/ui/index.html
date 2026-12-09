@@ -12,7 +12,10 @@
       <h1>Fixer Loop</h1>
       <p class="subtitle">Bounded self-healing CI agent · Node 22 + Gemini</p>
     </div>
-    <div id="configBadge" class="badge">Loading policy...</div>
+    <div class="header-actions">
+      <div id="configBadge" class="badge">Loading policy...</div>
+      <button id="themeToggle" class="btn-secondary btn-sm" type="button" aria-label="Toggle light/dark theme">☀ Light</button>
+    </div>
   </header>
 
   <main class="container">
@@ -41,6 +44,10 @@
             </select>
             <span id="repoMetaLabel" class="muted mono"></span>
           </div>
+          <label class="checkbox-row">
+            <input id="injectBugCheckbox" type="checkbox">
+            <span>Demo Mode: Inject a realistic synthetic bug into a source file before running</span>
+          </label>
         </div>
         <p class="notice">
           Public Node.js demos only (<code>node --test</code>). Enforces repo size, file count, <code>--ignore-scripts</code> install, and dry-run defaults.

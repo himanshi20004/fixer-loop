@@ -124,6 +124,8 @@ export function createRunManager(opts) {
       let targetTestCommand;
       let includeNodeModules = false;
       let targetBranch = 'demo-base';
+      /** @type {{ source: 'seed' | 'github', branch?: string, commitSha?: string | null }} */
+      let workspaceMeta = { source: 'seed' };
 
       if (entry.repoRequest) {
         preparedRepo = await repoFetcher.fetchAndPrepareRepo({
@@ -138,6 +140,11 @@ export function createRunManager(opts) {
         targetTestCommand = preparedRepo.testCommand;
         includeNodeModules = preparedRepo.hasNodeModules;
         targetBranch = preparedRepo.branch;
+        workspaceMeta = {
+          source: 'github',
+          branch: preparedRepo.branch,
+          commitSha: preparedRepo.commitSha ?? null,
+        };
       } else {
         targetDir = seed.dir;
         targetName = seed.name;
@@ -174,6 +181,8 @@ export function createRunManager(opts) {
         seed: targetName,
         testCommand: targetTestCommand,
         issueDescription,
+        injectBug: Boolean(entry.injectBug),
+        workspaceMeta,
         config,
         workspace,
         executor: { runTests },
@@ -248,9 +257,9 @@ export function createRunManager(opts) {
 
     /**
      * Validate and enqueue a new run (either a bundled seed or a public GitHub repo).
-     * @param {{ seedName?: string, repoUrl?: string, ref?: string, issue?: string, ip?: string, accessCode?: string }} params
+     * @param {{ seedName?: string, repoUrl?: string, ref?: string, issue?: string, injectBug?: boolean, ip?: string, accessCode?: string }} params
      */
-    enqueueRun({ seedName, repoUrl, ref, issue, ip = '127.0.0.1', accessCode }) {
+    enqueueRun({ seedName, repoUrl, ref, issue, injectBug = false, ip = '127.0.0.1', accessCode }) {
       if (env.ACCESS_CODE && accessCode !== env.ACCESS_CODE) {
         return { ok: false, statusCode: 401, error: 'Invalid or missing ACCESS_CODE' };
       }
@@ -303,7 +312,7 @@ export function createRunManager(opts) {
 
       const stream = createRunEventStream({ heartbeatMs });
       const cleanIssue = typeof issue === 'string' && issue.trim() ? issue.trim() : undefined;
-      runs.set(id, { state, stream, repoRequest, issue: cleanIssue });
+      runs.set(id, { state, stream, repoRequest, issue: cleanIssue, injectBug: Boolean(injectBug) });
       queue.push(id);
       const position = activeRunId === null && queue.length === 1 ? 0 : queue.length;
 

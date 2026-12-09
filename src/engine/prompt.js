@@ -147,3 +147,40 @@ export function buildReproPrompt(opts) {
     estTokens,
   };
 }
+
+export const INJECT_BUG_SYSTEM_PROMPT = `You are a demo fault-injection helper for Fixer Loop.
+Your task is to introduce ONE small, realistic logic bug into an application source file so the existing unit tests fail and can be repaired by Fixer Loop.
+
+Rules:
+1. Output a brief one-line description of the injected bug followed by a single fenced \`\`\`diff block (--- a/<path>, +++ b/<path>, @@ ... @@).
+2. ONLY modify application source files (.js/.mjs/.cjs). NEVER modify test files, tests/, test/, fixer.config.json, or package.json.
+3. Make a subtle, realistic bug (e.g. off-by-one, inverted condition, wrong operator, missing edge case) that causes at least one existing test to fail.`;
+
+/**
+ * Build the prompt for synthetic bug injection (demo mode).
+ *
+ * @param {{
+ *   seed: string,
+ *   context: { files: Array<{ path: string, content: string }> }
+ * }} opts
+ * @returns {{ systemPrompt: string, userPrompt: string, chars: number, estTokens: number }}
+ */
+export function buildBugInjectPrompt({ seed, context }) {
+  const fileBlocks = context.files
+    .map((f) => `### ${f.path}\n\`\`\`js\n${f.content}\n\`\`\``)
+    .join('\n\n');
+
+  const userPrompt = [
+    `Repository: ${seed}`,
+    `Introduce ONE realistic logic bug in a non-test source file that will be caught by the existing tests.`,
+    `## Repository Files\n${fileBlocks}`,
+  ].join('\n\n');
+
+  const chars = INJECT_BUG_SYSTEM_PROMPT.length + userPrompt.length;
+  return {
+    systemPrompt: INJECT_BUG_SYSTEM_PROMPT,
+    userPrompt,
+    chars,
+    estTokens: Math.ceil(chars / 3.5),
+  };
+}
