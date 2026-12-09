@@ -272,7 +272,8 @@ export function createWorkspace(seedDir, config, options = {}) {
       if (isProtectedDir(relParent, config.protectedPaths)) {
         fs.chmodSync(parentDir, 0o555);
       }
-      manifest[normalizeRelPath(relPath)] = computeFileHash(target);
+      const relKey = relPath.replaceAll('\\', '/').replace(/^\.\//, '');
+      manifest[relKey] = computeFileHash(target);
     },
 
     /**
@@ -293,7 +294,8 @@ export function createWorkspace(seedDir, config, options = {}) {
       if (fs.existsSync(parentDir) && isProtectedDir(relParent, config.protectedPaths)) {
         fs.chmodSync(parentDir, 0o555);
       }
-      delete manifest[normalizeRelPath(relPath)];
+      const relKey = relPath.replaceAll('\\', '/').replace(/^\.\//, '');
+      delete manifest[relKey];
     },
 
     /**

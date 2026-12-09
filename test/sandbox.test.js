@@ -237,4 +237,15 @@ describe('sandbox workspace, exec, and integrity', () => {
       parent.cleanup();
     }
   });
+
+  it('preserves mixed-case filenames in integrity manifest (Linux case-sensitivity)', () => {
+    const { seedDir } = readSeedManifest('seed-multibug');
+    const ws = createWorkspace(seedDir, CONFIG, { runId: 'mixed-case' });
+    try {
+      assert.ok(Object.prototype.hasOwnProperty.call(ws.manifest, 'tests/deepMerge.test.js'));
+      assert.equal(ws.verifyIntegrity().ok, true);
+    } finally {
+      ws.cleanup();
+    }
+  });
 });
