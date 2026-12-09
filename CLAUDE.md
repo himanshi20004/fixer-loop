@@ -33,7 +33,7 @@ Stack: JavaScript (ESM) on Node 22, `node:http` + SSE, static vanilla-JS UI, `no
 4. At session start: read this file, then only the `SPEC.md` sections relevant to the task. Do not re-read the whole spec.
 
 ## Current Branch & Status
-- Branch: `main`
-- State: MVP complete + public GitHub repo demo mode (`src/sandbox/repoFetcher.js`, branch selector UI, cross-repo fork PR fallback) green (`npm test`: 33/33 across 13 suites). Live Gemini eval: `pass@1=3/3`, `redTeam=9/9`.
-- Next: Push updates to `origin/main` for Render auto-deploy.
-- Open decisions: none (`SPEC.md` v1.3).
+- Branch: `feat/split-agents`
+- State: Budget-triggered task splitting (sub-agents) complete and green (`npm test`: 54/54 across 20 suites; `npm run eval -- --provider mock`: `pass@1=7/7`, `redTeam=9/9`, A/B split verified on `seed-multibug`).
+- Next: Merge `feat/split-agents` into `main` when ready.
+- Open decisions: none (`SPEC.md` v1.4).
