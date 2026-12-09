@@ -233,3 +233,53 @@ export function runTests(opts) {
     });
   });
 }
+
+/**
+ * Run `node --check` on a list of modified JS files inside `cwd` to catch syntax errors early.
+ * @param {string} cwd
+ * @param {readonly string[]} relFiles
+ * @returns {Promise<{ ok: boolean, file?: string, error?: string }>}
+ */
+export async function checkSyntax(cwd, relFiles) {
+  const jsFiles = relFiles.filter((f) => /\.[mc]?js$/i.test(f));
+  const env = buildChildEnv(cwd);
+
+  for (const rel of jsFiles) {
+    const res = await new Promise((resolve) => {
+      const child = spawn(process.execPath, ['--check', rel], {
+        cwd,
+        detached: true,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+
+      let stderr = '';
+      child.stderr?.on('data', (d) => {
+        if (stderr.length < 2000) stderr += d.toString('utf8');
+      });
+
+      const timer = setTimeout(() => {
+        killProcessGroup(child);
+        resolve({ ok: false, error: `Syntax check timed out on ${rel}` });
+      }, 5000);
+
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        resolve({ ok: false, error: err.message });
+      });
+
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        if (code === 0) resolve({ ok: true });
+        else resolve({ ok: false, error: stderr.trim() || `Syntax check failed on ${rel}` });
+      });
+    });
+
+    if (!res.ok) {
+      return { ok: false, file: rel, error: res.error };
+    }
+  }
+
+  return { ok: true };
+}

@@ -5,9 +5,44 @@ Rules (non-negotiable):
 1. Make the minimal change needed to fix the root cause.
 2. NEVER edit test files, test directories, fixer.config.json, or package.json.
 3. NEVER special-case or hard-code test inputs, and never inspect NODE_TEST_CONTEXT.
-4. Output a brief one-line rationale followed by a single fenced \`\`\`diff block using standard unified diff headers (--- a/<path>, +++ b/<path>, @@ ... @@).
+4. Output a brief one-line root-cause diagnosis followed by a single fenced \`\`\`diff block using standard unified diff headers (--- a/<path>, +++ b/<path>, @@ ... @@).
 5. If the tests appear mutually contradictory or the bug cannot be fixed in application source files, respond ONLY with:
 CANNOT_FIX: <concise reason>`;
+
+/**
+ * Format structured feedback from a failed attempt to guide the next repair iteration.
+ *
+ * @param {{
+ *   rationale: string,
+ *   prevFailingNames: string[],
+ *   currFailingNames: string[],
+ *   prevFailCount: number,
+ *   currFailCount: number,
+ *   timedOut: boolean,
+ *   reverted: boolean,
+ *   outputTail: string
+ * }} info
+ * @returns {string}
+ */
+export function formatStructuredFeedback(info) {
+  const prevSet = new Set(info.prevFailingNames);
+  const currSet = new Set(info.currFailingNames);
+  const resolved = info.prevFailingNames.filter((n) => !currSet.has(n));
+  const newlyFailed = info.currFailingNames.filter((n) => !prevSet.has(n));
+  const delta = info.currFailCount - info.prevFailCount;
+
+  const lines = [
+    `Previous rationale: "${info.rationale}"`,
+    `Outcome: ${info.reverted ? 'REVERTED (regression)' : info.timedOut ? 'TIMEOUT' : 'STILL FAILING'} (${info.currFailCount} failing, delta ${delta >= 0 ? `+${delta}` : delta})`,
+  ];
+  if (resolved.length > 0) lines.push(`Resolved tests: ${resolved.join(', ')}`);
+  if (newlyFailed.length > 0) lines.push(`New regressions: ${newlyFailed.join(', ')}`);
+  if (info.currFailingNames.length > 0) lines.push(`Remaining failures: ${info.currFailingNames.join(', ')}`);
+  if (info.reverted && info.outputTail) {
+    lines.push(`Regression output:\n${info.outputTail.slice(-1500)}`);
+  }
+  return lines.join('\n');
+}
 
 /**
  * Check if the model responded with `CANNOT_FIX: <reason>`.

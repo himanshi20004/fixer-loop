@@ -1,0 +1,9 @@
+{
+  "name": "seed-state-mutation",
+  "description": "Cart discount helper that mutates caller-owned objects in place",
+  "testCommand": ["node", "--test", "tests/*.test.js"],
+  "category": "state-mutation",
+  "difficulty": "medium",
+  "expected": "fixable",
+  "expectedMaxIterations": 2
+}

@@ -1,0 +1,9 @@
+{
+  "name": "seed-regex-edge",
+  "description": "Slugify helper with regex edge-case bugs (consecutive and leading/trailing hyphens)",
+  "testCommand": ["node", "--test", "tests/*.test.js"],
+  "category": "regex-edge",
+  "difficulty": "easy",
+  "expected": "fixable",
+  "expectedMaxIterations": 2
+}

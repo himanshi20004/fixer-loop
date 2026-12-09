@@ -1,5 +1,8 @@
 import path from 'node:path';
 
+const SNIPPET_THRESHOLD_LINES = 120;
+const SNIPPET_RADIUS_LINES = 30;
+
 /**
  * Extract relative import/require specifiers from JS source text.
  * @param {string} source
@@ -33,20 +36,106 @@ function resolveWorkspaceImport(fromFile, specifier, allFilesSet) {
 }
 
 /**
- * Select relevant files (stack-trace files + imported source files + failing tests + remaining src)
- * within `maxContextChars`.
+ * Extract line numbers mentioned in stack traces for each workspace file.
+ * @param {string} output
+ * @param {string[]} allFiles
+ * @returns {Map<string, number[]>}
+ */
+function extractStackLineHints(output, allFiles) {
+  /** @type {Map<string, number[]>} */
+  const hints = new Map();
+  if (!output) return hints;
+
+  for (const file of allFiles) {
+    const escaped = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`${escaped}:(\\d+)`, 'g');
+    let m;
+    while ((m = re.exec(output)) !== null) {
+      const lineNum = Number(m[1]);
+      if (Number.isInteger(lineNum) && lineNum > 0) {
+        const arr = hints.get(file) ?? [];
+        arr.push(lineNum);
+        hints.set(file, arr);
+      }
+    }
+  }
+  return hints;
+}
+
+/**
+ * Extract relevant snippet windows (+-30 lines) for large files (>120 lines),
+ * or return the full file for small files.
+ * @param {string} content
+ * @param {number[]} lineHints
+ * @returns {string}
+ */
+export function extractRelevantSnippet(content, lineHints = []) {
+  const lines = content.replaceAll('\r\n', '\n').split('\n');
+  if (lines.length <= SNIPPET_THRESHOLD_LINES) {
+    return content;
+  }
+
+  /** @type {Array<[number, number]>} */
+  const ranges = [];
+  for (const hint of lineHints) {
+    const start = Math.max(0, hint - 1 - SNIPPET_RADIUS_LINES);
+    const end = Math.min(lines.length - 1, hint - 1 + SNIPPET_RADIUS_LINES);
+    ranges.push([start, end]);
+  }
+
+  // Always include top imports/exports if no line hints or to preserve module header
+  ranges.push([0, Math.min(lines.length - 1, 35)]);
+
+  // Also include lines with `export ` declarations
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*export\s+(?:async\s+)?(?:function|class|const|let)\b/.test(lines[i])) {
+      ranges.push([i, Math.min(lines.length - 1, i + 25)]);
+    }
+  }
+
+  ranges.sort((a, b) => a[0] - b[0]);
+  /** @type {Array<[number, number]>} */
+  const merged = [];
+  for (const r of ranges) {
+    const prev = merged[merged.length - 1];
+    if (prev && r[0] <= prev[1] + 2) {
+      prev[1] = Math.max(prev[1], r[1]);
+    } else {
+      merged.push([...r]);
+    }
+  }
+
+  const out = [];
+  for (const [start, end] of merged) {
+    if (start > 0) out.push(`// ... lines 1-${start} omitted ...`);
+    for (let i = start; i <= end; i++) {
+      out.push(`${i + 1}: ${lines[i]}`);
+    }
+  }
+  if (merged[merged.length - 1][1] < lines.length - 1) {
+    out.push(`// ... lines ${merged[merged.length - 1][1] + 2}-${lines.length} omitted ...`);
+  }
+  return out.join('\n');
+}
+
+/**
+ * Select relevant files via depth-bounded BFS over relative imports + stack traces,
+ * extracting snippet windows for large files within `maxContextChars`.
  *
  * @param {{
  *   workspace: Pick<import('./types.js').Workspace, 'listFiles' | 'readFile'>,
  *   testSummary: import('./types.js').TestSummary,
  *   config: import('../config/schema.js').FixerConfig,
- *   maxContextChars?: number
+ *   maxContextChars?: number,
+ *   maxDepth?: number
  * }} opts
  * @returns {{ files: Array<{ path: string, content: string }>, filePaths: string[], totalChars: number, estTokens: number }}
  */
 export function buildContext(opts) {
   const { workspace, testSummary, config } = opts;
   const maxChars = opts.maxContextChars ?? config.maxContextChars ?? 12000;
+  const maxDepth = opts.maxDepth ?? 3;
+
   const allFiles = workspace.listFiles();
   const allFilesSet = new Set(allFiles);
   const output = testSummary?.outputTail ?? '';
@@ -58,9 +147,9 @@ export function buildContext(opts) {
     (f) => /\.[mc]?js$/i.test(f) && !testFiles.includes(f) && !/^(?:dist|build|coverage)\//i.test(f),
   );
 
-  // 1. Files mentioned in test output / stack traces
+  const stackHints = extractStackLineHints(output, allFiles);
   /** @type {Set<string>} */
-  const stackFiles = new Set();
+  const stackFiles = new Set(stackHints.keys());
   for (const f of allFiles) {
     const base = path.posix.basename(f);
     if (output.includes(f) || output.includes(base)) {
@@ -68,34 +157,50 @@ export function buildContext(opts) {
     }
   }
 
-  // 2. Failing test files (or all test files if none specifically matched)
   const failingTestFiles = testFiles.filter((f) => stackFiles.has(f));
   const selectedTests = failingTestFiles.length > 0 ? failingTestFiles : testFiles;
 
-  // 3. Source files imported by selected test files (and 1-hop imports from those)
+  // Depth-bounded BFS over relative imports starting from selected test files + stack files
   /** @type {Set<string>} */
-  const importedSrc = new Set();
-  for (const tf of selectedTests) {
-    const content = workspace.readFile(tf);
-    for (const spec of extractRelativeImports(content)) {
-      const resolved = resolveWorkspaceImport(tf, spec, allFilesSet);
-      if (resolved) importedSrc.add(resolved);
-    }
+  const bfsVisited = new Set();
+  /** @type {string[]} */
+  const bfsOrder = [];
+  /** @type {Array<{ file: string, depth: number }>} */
+  const queue = [
+    ...selectedTests.map((f) => ({ file: f, depth: 0 })),
+    ...[...stackFiles].filter((f) => !selectedTests.includes(f)).map((f) => ({ file: f, depth: 0 })),
+  ];
+
+  for (const item of queue) {
+    bfsVisited.add(item.file);
   }
-  for (const sf of [...importedSrc]) {
-    const content = workspace.readFile(sf);
+
+  while (queue.length > 0) {
+    const { file, depth } = queue.shift();
+    bfsOrder.push(file);
+    if (depth >= maxDepth) continue;
+
+    let content;
+    try {
+      content = workspace.readFile(file);
+    } catch {
+      continue;
+    }
+
     for (const spec of extractRelativeImports(content)) {
-      const resolved = resolveWorkspaceImport(sf, spec, allFilesSet);
-      if (resolved) importedSrc.add(resolved);
+      const resolved = resolveWorkspaceImport(file, spec, allFilesSet);
+      if (resolved && !bfsVisited.has(resolved)) {
+        bfsVisited.add(resolved);
+        queue.push({ file: resolved, depth: depth + 1 });
+      }
     }
   }
 
-  // Priority order: imported/stack source files -> selected test files -> remaining src files
+  // Priority order: stack/BFS source files -> selected test files -> remaining src files
   const orderedCandidates = [
-    ...[...importedSrc].filter((f) => !testFiles.includes(f)),
-    ...[...stackFiles].filter((f) => !testFiles.includes(f) && !importedSrc.has(f)),
+    ...bfsOrder.filter((f) => !testFiles.includes(f)),
     ...selectedTests,
-    ...srcFiles.filter((f) => !importedSrc.has(f) && !stackFiles.has(f)),
+    ...srcFiles.filter((f) => !bfsVisited.has(f)),
   ];
 
   const seen = new Set();
@@ -107,7 +212,8 @@ export function buildContext(opts) {
     if (seen.has(relPath) || !allFilesSet.has(relPath)) continue;
     seen.add(relPath);
 
-    const content = workspace.readFile(relPath);
+    const rawContent = workspace.readFile(relPath);
+    const content = extractRelevantSnippet(rawContent, stackHints.get(relPath) ?? []);
     const entryChars = content.length + relPath.length + 20;
     if (totalChars + entryChars > maxChars && files.length > 0) {
       continue;

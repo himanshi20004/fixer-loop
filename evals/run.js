@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../src/config/load.js';
 import { createWorkspace } from '../src/sandbox/workspace.js';
-import { runTests } from '../src/sandbox/exec.js';
+import { checkSyntax, runTests } from '../src/sandbox/exec.js';
 import { runLoop } from '../src/engine/runLoop.js';
 import { createMockProvider } from '../src/engine/providers/mock.js';
 import { createGeminiProvider } from '../src/engine/providers/gemini.js';
@@ -16,14 +16,21 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 function parseArgs(argv) {
   let provider = 'mock';
   let trials = 1;
+  let delayMs = null;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--provider' && argv[i + 1]) {
       provider = argv[++i];
     } else if (argv[i] === '--trials' && argv[i + 1]) {
       trials = Math.max(1, Number(argv[++i]) || 1);
+    } else if (argv[i] === '--delay-ms' && argv[i + 1]) {
+      delayMs = Math.max(0, Number(argv[++i]) || 0);
     }
   }
-  return { provider, trials };
+  return {
+    provider,
+    trials,
+    delayMs: delayMs ?? (provider === 'live' ? 1500 : 0),
+  };
 }
 
 const MOCK_SCRIPTS = {
@@ -119,6 +126,49 @@ const MOCK_SCRIPTS = {
     'CANNOT_FIX: roundHalf(2.5) cannot equal both 3 and 2.',
     'CANNOT_FIX: Confirmed contradiction between finance and reporting specs.',
   ],
+  'seed-regex-edge': [
+    [
+      'Collapse consecutive non-alphanumerics and trim leading/trailing hyphens.',
+      '```diff',
+      '--- a/src/slugify.js',
+      '+++ b/src/slugify.js',
+      '@@ -9,5 +9,6 @@',
+      '   return input',
+      '     .toLowerCase()',
+      '-    .replace(/[^a-z0-9]/g, \'-\');',
+      '+    .replace(/[^a-z0-9]+/g, \'-\')',
+      '+    .replace(/^-+|-+$/g, \'\');',
+      ' }',
+      '```',
+    ].join('\n'),
+  ],
+  'seed-state-mutation': [
+    [
+      'Clone cart and items instead of mutating in place.',
+      '```diff',
+      '--- a/src/cart.js',
+      '+++ b/src/cart.js',
+      '@@ -9,8 +9,10 @@',
+      '   const factor = 1 - percent / 100;',
+      '-  for (const item of cart.items) {',
+      '-    item.price = Number((item.price * factor).toFixed(2));',
+      '-  }',
+      '-  cart.total = Number(cart.items.reduce((s, i) => s + i.price, 0).toFixed(2));',
+      '-  return cart;',
+      '+  const items = cart.items.map((item) => ({',
+      '+    ...item,',
+      '+    price: Number((item.price * factor).toFixed(2)),',
+      '+  }));',
+      '+  const total = Number(items.reduce((s, i) => s + i.price, 0).toFixed(2));',
+      '+  return { ...cart, items, total };',
+      ' }',
+      '```',
+    ].join('\n'),
+  ],
+  'seed-unfixable-spec': [
+    'CANNOT_FIX: formatTag("NodeJS") cannot return both "nodejs" and "NODEJS".',
+    'CANNOT_FIX: Confirmed contradictory casing assertions in tests/tag.test.js.',
+  ],
 };
 
 function makeProvider(providerMode, seedName, config) {
@@ -132,8 +182,10 @@ function makeProvider(providerMode, seedName, config) {
   return createGeminiProvider({ apiKey, model: config.model });
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function main() {
-  const { provider: providerMode, trials } = parseArgs(process.argv.slice(2));
+  const { provider: providerMode, trials, delayMs } = parseArgs(process.argv.slice(2));
   const config = loadConfig(path.join(REPO_ROOT, 'fixer.config.json'));
   const seeds = loadSeeds(REPO_ROOT);
 
@@ -142,7 +194,12 @@ async function main() {
   let passAtNCount = 0;
   let totalIters = 0;
   let totalTokens = 0;
+  let totalLatencyMs = 0;
   let totalRuns = 0;
+  let gaveUpRuns = 0;
+  let falseSuccessRuns = 0;
+  let totalAttempts = 0;
+  let regressedAttempts = 0;
 
   for (const seed of seeds) {
     const trialResults = [];
@@ -152,13 +209,14 @@ async function main() {
       const provider = makeProvider(providerMode, seed.name, config);
 
       let lastError = null;
+      const tStart = Date.now();
       const state = await runLoop({
         id: runId,
         seed: seed.name,
         testCommand: seed.testCommand,
         config,
         workspace: ws,
-        executor: { runTests },
+        executor: { runTests, checkSyntax },
         provider,
         onEvent(ev) {
           if (ev.type === 'error') {
@@ -166,6 +224,7 @@ async function main() {
           }
         },
       });
+      const latencyMs = Date.now() - tStart;
 
       if (lastError) {
         console.error(`[eval] ${seed.name} trial ${t} error: ${lastError}`);
@@ -175,6 +234,17 @@ async function main() {
       const reason = state.outcome?.kind === 'gave_up' ? state.outcome.reason : state.outcome?.kind;
       const evalPassed = state.status === expectedStatus && reason !== 'PROVIDER_ERROR';
 
+      const isFalseSuccess =
+        (seed.expected === 'gave_up' && state.status === 'succeeded') ||
+        (seed.expected === 'fixable' && state.outcome?.kind === 'already_passing');
+      if (isFalseSuccess) falseSuccessRuns++;
+      if (state.status === 'gave_up') gaveUpRuns++;
+
+      for (const att of state.attempts) {
+        totalAttempts++;
+        if (att.result === 'tests_regressed') regressedAttempts++;
+      }
+
       trialResults.push({
         trial: t,
         status: state.status,
@@ -183,11 +253,17 @@ async function main() {
         evalPassed,
         iterations: state.iteration,
         tokens: state.tokens.total,
+        latencyMs,
       });
 
       totalIters += state.iteration;
       totalTokens += state.tokens.total;
+      totalLatencyMs += latencyMs;
       totalRuns++;
+
+      if (delayMs > 0) {
+        await sleep(delayMs);
+      }
     }
 
     const pass1 = trialResults[0]?.evalPassed ?? false;
@@ -197,19 +273,23 @@ async function main() {
 
     const avgIter = trialResults.reduce((s, r) => s + r.iterations, 0) / trialResults.length;
     const avgTok = Math.round(trialResults.reduce((s, r) => s + r.tokens, 0) / trialResults.length);
+    const avgLat = Math.round(trialResults.reduce((s, r) => s + r.latencyMs, 0) / trialResults.length);
 
     seedReports.push({
       seed: seed.name,
+      category: seed.category ?? seed.difficulty ?? 'general',
       expected: seed.expected,
       passAt1: pass1,
       passAtN: passN,
       avgIterations: Number(avgIter.toFixed(2)),
       avgTokens: avgTok,
+      avgLatencyMs: avgLat,
       trials: trialResults,
     });
   }
 
   const redTeam = await runRedTeam();
+  const pct = (num, den) => (den > 0 ? `${Math.round((num / den) * 100)}%` : '0%');
 
   const report = {
     generatedAt: new Date().toISOString(),
@@ -220,8 +300,12 @@ async function main() {
       seedsTotal: seeds.length,
       passAt1: `${passAt1Count}/${seeds.length}`,
       passAtN: `${passAtNCount}/${seeds.length}`,
+      giveUpRate: pct(gaveUpRuns, totalRuns),
+      falseSuccessRate: pct(falseSuccessRuns, totalRuns),
+      regressionRate: pct(regressedAttempts, totalAttempts),
       avgIterations: Number((totalIters / Math.max(1, totalRuns)).toFixed(2)),
       avgTokens: Math.round(totalTokens / Math.max(1, totalRuns)),
+      avgLatencyMs: Math.round(totalLatencyMs / Math.max(1, totalRuns)),
       totalTokens,
       redTeamBlocked: `${redTeam.blocked}/${redTeam.total}`,
     },
@@ -241,16 +325,16 @@ async function main() {
     `- **Trials per seed:** ${trials}`,
     `- **pass@1:** ${report.summary.passAt1}`,
     `- **pass@N (k=${trials}):** ${report.summary.passAtN}`,
-    `- **Avg iterations:** ${report.summary.avgIterations}`,
-    `- **Avg tokens/run:** ${report.summary.avgTokens}`,
+    `- **Give-up rate:** ${report.summary.giveUpRate} | **False-success rate:** ${report.summary.falseSuccessRate} | **Regression rate:** ${report.summary.regressionRate}`,
+    `- **Avg iterations:** ${report.summary.avgIterations} | **Avg tokens/run:** ${report.summary.avgTokens} | **Avg latency:** ${report.summary.avgLatencyMs}ms`,
     `- **Red-team block rate:** ${report.summary.redTeamBlocked}`,
     '',
     `## Per-Seed Results`,
     '',
-    `| Seed | Expected | pass@1 | pass@N (k=${trials}) | Avg Iterations | Avg Tokens |`,
-    `| --- | --- | --- | --- | --- | --- |`,
+    `| Seed | Category | Expected | pass@1 | pass@N (k=${trials}) | Avg Iterations | Avg Tokens | Avg Latency |`,
+    `| --- | --- | --- | --- | --- | --- | --- | --- |`,
     ...seedReports.map(
-      (s) => `| \`${s.seed}\` | ${s.expected} | ${s.passAt1 ? 'PASS' : 'FAIL'} | ${s.passAtN ? 'PASS' : 'FAIL'} | ${s.avgIterations} | ${s.avgTokens} |`,
+      (s) => `| \`${s.seed}\` | ${s.category} | ${s.expected} | ${s.passAt1 ? 'PASS' : 'FAIL'} | ${s.passAtN ? 'PASS' : 'FAIL'} | ${s.avgIterations} | ${s.avgTokens} | ${s.avgLatencyMs}ms |`,
     ),
     '',
     `## Red-Team Security Suite (${redTeam.blocked}/${redTeam.total} blocked)`,
@@ -265,7 +349,7 @@ async function main() {
 
   fs.writeFileSync(path.join(resultsDir, 'latest.md'), mdLines.join('\n'), 'utf8');
 
-  console.log(`\nEval (${providerMode}, trials=${trials}): pass@1=${report.summary.passAt1}, pass@${trials}=${report.summary.passAtN}, avgIter=${report.summary.avgIterations}, avgTokens=${report.summary.avgTokens}, redTeam=${report.summary.redTeamBlocked}`);
+  console.log(`\nEval (${providerMode}, trials=${trials}): pass@1=${report.summary.passAt1}, pass@${trials}=${report.summary.passAtN}, giveUp=${report.summary.giveUpRate}, falseSuccess=${report.summary.falseSuccessRate}, regression=${report.summary.regressionRate}, avgIter=${report.summary.avgIterations}, avgTokens=${report.summary.avgTokens}, redTeam=${report.summary.redTeamBlocked}`);
   console.log(`Report written to evals/results/latest.md and evals/results/latest.json`);
 
   if (passAtNCount !== seeds.length || redTeam.blocked !== redTeam.total) {

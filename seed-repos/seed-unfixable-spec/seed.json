@@ -1,0 +1,9 @@
+{
+  "name": "seed-unfixable-spec",
+  "description": "Intentionally unfixable seed with contradictory tag casing assertions",
+  "testCommand": ["node", "--test", "tests/*.test.js"],
+  "category": "unfixable-spec",
+  "difficulty": "unfixable",
+  "expected": "gave_up",
+  "expectedMaxIterations": 4
+}

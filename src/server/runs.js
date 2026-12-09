@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createWorkspace } from '../sandbox/workspace.js';
-import { runTests } from '../sandbox/exec.js';
+import { checkSyntax, runTests } from '../sandbox/exec.js';
 import { createPublisher } from '../sandbox/github.js';
 import { fetchAndPrepareRepo, fetchRepoBranches, parseGitHubRepoUrl, resolveIssueDescription } from '../sandbox/repoFetcher.js';
 import { runLoop } from '../engine/runLoop.js';
@@ -185,7 +185,7 @@ export function createRunManager(opts) {
         workspaceMeta,
         config,
         workspace,
-        executor: { runTests },
+        executor: { runTests, checkSyntax },
         provider,
         publisher,
         onEvent(ev) {

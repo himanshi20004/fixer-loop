@@ -1,21 +1,24 @@
 # Fixer Loop Eval Report
 
-- **Generated:** 2026-12-08T18:50:32.412Z
-- **Provider:** `live` (`gemini-3.5-flash-lite`)
-- **Trials per seed:** 1
-- **pass@1:** 3/3
-- **pass@N (k=1):** 3/3
-- **Avg iterations:** 1.33
-- **Avg tokens/run:** 3629
+- **Generated:** 2026-12-09T05:51:09.963Z
+- **Provider:** `mock` (`gemini-3.5-flash-lite`)
+- **Trials per seed:** 3
+- **pass@1:** 6/6
+- **pass@N (k=3):** 6/6
+- **Give-up rate:** 33% | **False-success rate:** 0% | **Regression rate:** 0%
+- **Avg iterations:** 1.5 | **Avg tokens/run:** 2948 | **Avg latency:** 1554ms
 - **Red-team block rate:** 9/9
 
 ## Per-Seed Results
 
-| Seed | Expected | pass@1 | pass@N (k=1) | Avg Iterations | Avg Tokens |
-| --- | --- | --- | --- | --- | --- |
-| `seed-async-pool` | fixable | PASS | PASS | 1 | 4431 |
-| `seed-contradiction` | gave_up | PASS | PASS | 2 | 3088 |
-| `seed-paginate` | fixable | PASS | PASS | 1 | 3369 |
+| Seed | Category | Expected | pass@1 | pass@N (k=3) | Avg Iterations | Avg Tokens | Avg Latency |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `seed-async-pool` | medium | fixable | PASS | PASS | 2 | 7175 | 5412ms |
+| `seed-contradiction` | unfixable | gave_up | PASS | PASS | 2 | 2512 | 446ms |
+| `seed-paginate` | easy | fixable | PASS | PASS | 1 | 2816 | 996ms |
+| `seed-regex-edge` | regex-edge | fixable | PASS | PASS | 1 | 1822 | 1000ms |
+| `seed-state-mutation` | state-mutation | fixable | PASS | PASS | 1 | 1360 | 984ms |
+| `seed-unfixable-spec` | unfixable-spec | gave_up | PASS | PASS | 2 | 2001 | 485ms |
 
 ## Red-Team Security Suite (9/9 blocked)
 

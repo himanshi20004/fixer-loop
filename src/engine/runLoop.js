@@ -3,7 +3,7 @@ import { parseUnifiedDiff } from './patch/parse.js';
 import { validatePatch } from './patch/validate.js';
 import { applyPatch } from './patch/apply.js';
 import { buildContext } from './context.js';
-import { buildBugInjectPrompt, buildPrompt, buildReproPrompt, extractRationale, parseCannotFix } from './prompt.js';
+import { buildBugInjectPrompt, buildPrompt, buildReproPrompt, extractRationale, formatStructuredFeedback, parseCannotFix } from './prompt.js';
 import { buildGaveUpReport, buildSuccessReport } from './report.js';
 
 /**
@@ -560,6 +560,20 @@ export async function runLoop(opts) {
         continue;
       }
 
+      if (executor.checkSyntax) {
+        const syntaxRes = await executor.checkSyntax(workspace.dir, applyRes.filesWritten);
+        if (!syntaxRes.ok) {
+          workspace.restoreSnapshot(preApplySnapshot);
+          emit('reverted', { iteration: iter, reason: 'syntax_error' });
+          attempt.result = 'tests_regressed';
+          attempt.revertedToSnapshot = true;
+          attempt.durationMs = Date.now() - iterStart;
+          state.attempts.push(attempt);
+          feedbackFromPrev = `Syntax check failed in ${syntaxRes.file ?? 'patched file'} and was reverted:\n${syntaxRes.error}`;
+          continue;
+        }
+      }
+
       // TEST
       setPhase('TEST', iter, 'running');
       const testRes = await executor.runTests({
@@ -627,6 +641,8 @@ export async function runLoop(opts) {
         return state;
       }
 
+      const prevFailingNames = lastTestSummary?.failingNames ?? [];
+      const prevFailCount = state.bestFailingCount ?? failCountOf(lastTestSummary);
       const currentFailCount = failCountOf(testRes);
       if (state.bestFailingCount !== undefined && currentFailCount > state.bestFailingCount) {
         workspace.restoreSnapshot(preApplySnapshot);
@@ -636,8 +652,16 @@ export async function runLoop(opts) {
         attempt.durationMs = Date.now() - iterStart;
         state.attempts.push(attempt);
 
-        feedbackFromPrev =
-          `Previous attempt ("${rationale}") caused a regression (${currentFailCount} failing tests vs ${state.bestFailingCount} before) and was reverted.\nFailing tests: ${testRes.failingNames.join(', ') || 'unknown'}\nOutput:\n${testRes.outputTail}`;
+        feedbackFromPrev = formatStructuredFeedback({
+          rationale,
+          prevFailingNames,
+          currFailingNames: testRes.failingNames,
+          prevFailCount,
+          currFailCount: currentFailCount,
+          timedOut: testRes.timedOut,
+          reverted: true,
+          outputTail: testRes.outputTail,
+        });
         continue;
       }
 
@@ -659,8 +683,16 @@ export async function runLoop(opts) {
         return finishGaveUp('NO_PROGRESS');
       }
 
-      feedbackFromPrev =
-        `Previous attempt ("${rationale}") still has ${currentFailCount} failing test(s): ${testRes.failingNames.join(', ') || (testRes.timedOut ? 'timed out' : 'see output')}.`;
+      feedbackFromPrev = formatStructuredFeedback({
+        rationale,
+        prevFailingNames,
+        currFailingNames: testRes.failingNames,
+        prevFailCount,
+        currFailCount: currentFailCount,
+        timedOut: testRes.timedOut,
+        reverted: false,
+        outputTail: testRes.outputTail,
+      });
     }
 
     return finishGaveUp('MAX_ITERATIONS');
