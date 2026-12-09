@@ -327,6 +327,9 @@ runBtn.addEventListener('click', async () => {
 
   es.addEventListener('bug_injected', (e) => {
     const ev = JSON.parse(e.data);
+    if (typeof ev.totalTokens === 'number') {
+      updateBudgets(0, ev.totalTokens);
+    }
     if (!ev.ok) {
       addTimelineItem('Synthetic bug injection', 'skipped', 'warn', ev.reason || 'Could not inject bug');
       return;

@@ -188,6 +188,7 @@ export async function runLoop(opts) {
         emit('bug_injected', {
           ok: false,
           reason: bugValidation.violations.map((v) => `${v.rule}: ${v.detail}`).join('; '),
+          totalTokens: state.tokens.total,
         });
       } else {
         const appliedBug = applyPatch(parsedBug, workspace);
@@ -199,9 +200,10 @@ export async function runLoop(opts) {
             diff: parsedBug.raw,
             rationale: extractRationale(injectRes.text),
             tokens: injectRes.totalTokens,
+            totalTokens: state.tokens.total,
           });
         } else {
-          emit('bug_injected', { ok: false, reason: appliedBug.error });
+          emit('bug_injected', { ok: false, reason: appliedBug.error, totalTokens: state.tokens.total });
         }
       }
     }
