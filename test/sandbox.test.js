@@ -208,4 +208,33 @@ describe('sandbox workspace, exec, and integrity', () => {
     assert.deepEqual(parsedSpec.tests, { total: 2, passed: 1, failed: 1 });
     assert.deepEqual(parsedSpec.failingNames, ['returns first page']);
   });
+
+  it('forks a workspace with locked tests, preserves parent edits, and isolates cleanup', () => {
+    const { seedDir } = readSeedManifest('seed-paginate');
+    const parent = createWorkspace(seedDir, CONFIG, { runId: 'parent-fork' });
+
+    try {
+      // Modify parent source file
+      parent.writeFile('src/paginate.js', '// parent edit\n');
+      const child = parent.fork('A');
+
+      try {
+        assert.equal(child.readFile('src/paginate.js'), '// parent edit\n');
+        assert.equal(child.verifyIntegrity().ok, true);
+        const childTestFile = path.join(child.dir, 'tests', 'paginate.test.js');
+        assert.equal(fs.statSync(childTestFile).mode & 0o222, 0);
+
+        child.writeFile('src/paginate.js', '// child edit\n');
+        assert.equal(parent.readFile('src/paginate.js'), '// parent edit\n');
+      } finally {
+        child.cleanup();
+        assert.equal(fs.existsSync(child.dir), false);
+      }
+
+      assert.equal(fs.existsSync(parent.dir), true);
+      assert.equal(parent.verifyIntegrity().ok, true);
+    } finally {
+      parent.cleanup();
+    }
+  });
 });

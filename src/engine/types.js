@@ -114,6 +114,7 @@
  * @property {(relPath: string) => void} [removeReproTest]
  * @property {(relPaths: string[]) => Record<string, string>} snapshotFiles
  * @property {(snapshot: Record<string, string>) => void} restoreSnapshot
+ * @property {(subId: string) => Workspace} [fork]
  * @property {() => { filesChanged: string[], unifiedDiff: string }} diffFromSeed
  * @property {() => void} cleanup
  */
