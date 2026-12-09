@@ -10,6 +10,7 @@ const INT_ENV_OVERRIDES = [
   ['FIXER_MAX_FILES_PER_PATCH', 'maxFilesPerPatch'],
   ['FIXER_MAX_TEST_OUTPUT_CHARS', 'maxTestOutputChars'],
   ['FIXER_MAX_CONTEXT_CHARS', 'maxContextChars'],
+  ['FIXER_MAX_SUB_AGENTS', 'maxSubAgents'],
 ];
 
 /**
@@ -96,6 +97,11 @@ export function loadConfig(configPath, env = process.env) {
   if (env.FIXER_ALLOW_NPM_INSTALL !== undefined && env.FIXER_ALLOW_NPM_INSTALL !== '') {
     merged.allowNpmInstall = parseBoolEnv(env.FIXER_ALLOW_NPM_INSTALL, 'FIXER_ALLOW_NPM_INSTALL');
     appliedOverrides.push(`FIXER_ALLOW_NPM_INSTALL=${merged.allowNpmInstall}`);
+  }
+
+  if (env.FIXER_ALLOW_SPLIT !== undefined && env.FIXER_ALLOW_SPLIT !== '') {
+    merged.allowSplit = parseBoolEnv(env.FIXER_ALLOW_SPLIT, 'FIXER_ALLOW_SPLIT');
+    appliedOverrides.push(`FIXER_ALLOW_SPLIT=${merged.allowSplit}`);
   }
 
   if (appliedOverrides.length > 0 && env.FIXER_QUIET_CONFIG !== '1') {

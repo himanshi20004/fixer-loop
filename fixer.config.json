@@ -23,5 +23,18 @@
   "installTimeoutMs": 30000,
   "allowedTestRunners": [
     "node --test"
-  ]
+  ],
+  "allowSplit": true,
+  "maxSubAgents": 3,
+  "maxSplitDepth": 1,
+  "minSubAgentTokens": 3000,
+  "splitTriggerTokensLeft": 14000,
+  "splitContextRatio": 0.4,
+  "parentReserveRatio": 0.2,
+  "maxProbeTestFiles": 12,
+  "costPer1kTokensUsd": {
+    "input": 0.0001,
+    "output": 0.0004
+  },
+  "providerMinIntervalMs": 4000
 }

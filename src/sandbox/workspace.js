@@ -81,7 +81,7 @@ function unlockTree(currentDir) {
 function forceRemoveDir(dirPath) {
   if (!fs.existsSync(dirPath)) return;
   unlockTree(dirPath);
-  fs.rmSync(dirPath, { recursive: true, force: true });
+  fs.rmSync(dirPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 }
 
 /**
