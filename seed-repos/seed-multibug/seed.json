@@ -1,0 +1,12 @@
+{
+  "name": "seed-multibug",
+  "description": "Four independent buggy modules (slugify, chunk, debounce, deepMerge) for budget-triggered split evaluation",
+  "testCommand": ["node", "--test", "tests/*.test.js"],
+  "category": "multi-module",
+  "difficulty": "medium",
+  "expected": "fixable",
+  "expectedMaxIterations": 4,
+  "evalOverrides": {
+    "maxTokens": 12000
+  }
+}

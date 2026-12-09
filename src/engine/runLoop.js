@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isProtectedPath } from '../shared/glob.js';
 import { parseUnifiedDiff } from './patch/parse.js';
 import { validatePatch } from './patch/validate.js';
 import { applyPatch } from './patch/apply.js';
@@ -468,7 +469,9 @@ export async function runLoop(opts) {
         groups: plan.groups.map(({ id: gid, testFiles, budget }) => ({ id: gid, testFiles, budget })),
       });
 
-      const snapshotTargets = workspace.listFiles().filter((f) => /\.[mc]?js$/i.test(f));
+      const snapshotTargets = workspace
+        .listFiles()
+        .filter((f) => /\.[mc]?js$/i.test(f) && !isProtectedPath(f, config.protectedPaths));
       const preMergeSnapshot = workspace.snapshotFiles(snapshotTargets);
 
       const splitRes = await executeSplitAgents({
