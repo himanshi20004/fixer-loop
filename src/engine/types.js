@@ -1,14 +1,14 @@
 /** @typedef {"queued" | "running" | "succeeded" | "gave_up" | "errored" | "cancelled"} RunStatus */
 
 /**
- * @typedef {"INIT" | "BASELINE_TEST" | "PROPOSE" | "VALIDATE" | "APPLY"
+ * @typedef {"INIT" | "BASELINE_TEST" | "REPRODUCE" | "PROPOSE" | "VALIDATE" | "APPLY"
  *   | "TEST" | "EVALUATE" | "PUBLISH" | "DONE"} Phase
  */
 
 /**
  * @typedef {"MAX_ITERATIONS" | "MAX_TOKENS" | "NO_PROGRESS"
  *   | "PROTECTED_PATH_REPEAT" | "PROVIDER_ERROR"
- *   | "CANNOT_FIX"} GaveUpReason
+ *   | "CANNOT_FIX" | "CANNOT_REPRODUCE"} GaveUpReason
  */
 
 /**
@@ -110,6 +110,8 @@
  * @property {(relPath: string) => boolean} [escapesWorkspace]
  * @property {() => { ok: boolean, violations: unknown[] }} verifyIntegrity
  * @property {() => void} restoreFromSeed
+ * @property {(relPath: string, content: string) => void} [writeReproTest]
+ * @property {(relPath: string) => void} [removeReproTest]
  * @property {(relPaths: string[]) => Record<string, string>} snapshotFiles
  * @property {(snapshot: Record<string, string>) => void} restoreSnapshot
  * @property {() => { filesChanged: string[], unifiedDiff: string }} diffFromSeed

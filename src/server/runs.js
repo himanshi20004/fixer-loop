@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { createWorkspace } from '../sandbox/workspace.js';
 import { runTests } from '../sandbox/exec.js';
 import { createPublisher } from '../sandbox/github.js';
-import { fetchAndPrepareRepo, fetchRepoBranches, parseGitHubRepoUrl } from '../sandbox/repoFetcher.js';
+import { fetchAndPrepareRepo, fetchRepoBranches, parseGitHubRepoUrl, resolveIssueDescription } from '../sandbox/repoFetcher.js';
 import { runLoop } from '../engine/runLoop.js';
 import { createGeminiProvider } from '../engine/providers/gemini.js';
 import { createRunEventStream } from './sse.js';
@@ -44,6 +44,7 @@ export function loadSeeds(repoRoot) {
  *   repoFetcher?: {
  *     fetchRepoBranches: typeof fetchRepoBranches,
  *     fetchAndPrepareRepo: typeof fetchAndPrepareRepo,
+ *     resolveIssueDescription?: typeof resolveIssueDescription,
  *   },
  *   env?: Record<string, string | undefined>,
  *   maxRunsPerWindow?: number,
@@ -57,7 +58,7 @@ export function createRunManager(opts) {
     repoRoot,
     runsOutDir,
     providerFactory,
-    repoFetcher = { fetchRepoBranches, fetchAndPrepareRepo },
+    repoFetcher = { fetchRepoBranches, fetchAndPrepareRepo, resolveIssueDescription },
     env = process.env,
     maxRunsPerWindow = 3,
     windowMs = 10 * 60 * 1000,
@@ -159,10 +160,20 @@ export function createRunManager(opts) {
             model: config.model,
           });
 
+      let issueDescription;
+      if (entry.issue) {
+        const resolver = repoFetcher.resolveIssueDescription ?? resolveIssueDescription;
+        issueDescription = await resolver({
+          issue: entry.issue,
+          githubToken: env.GITHUB_TOKEN,
+        });
+      }
+
       const finalState = await runLoop({
         id: runId,
         seed: targetName,
         testCommand: targetTestCommand,
+        issueDescription,
         config,
         workspace,
         executor: { runTests },
@@ -237,9 +248,9 @@ export function createRunManager(opts) {
 
     /**
      * Validate and enqueue a new run (either a bundled seed or a public GitHub repo).
-     * @param {{ seedName?: string, repoUrl?: string, ref?: string, ip?: string, accessCode?: string }} params
+     * @param {{ seedName?: string, repoUrl?: string, ref?: string, issue?: string, ip?: string, accessCode?: string }} params
      */
-    enqueueRun({ seedName, repoUrl, ref, ip = '127.0.0.1', accessCode }) {
+    enqueueRun({ seedName, repoUrl, ref, issue, ip = '127.0.0.1', accessCode }) {
       if (env.ACCESS_CODE && accessCode !== env.ACCESS_CODE) {
         return { ok: false, statusCode: 401, error: 'Invalid or missing ACCESS_CODE' };
       }
@@ -291,7 +302,8 @@ export function createRunManager(opts) {
       };
 
       const stream = createRunEventStream({ heartbeatMs });
-      runs.set(id, { state, stream, repoRequest });
+      const cleanIssue = typeof issue === 'string' && issue.trim() ? issue.trim() : undefined;
+      runs.set(id, { state, stream, repoRequest, issue: cleanIssue });
       queue.push(id);
       const position = activeRunId === null && queue.length === 1 ? 0 : queue.length;
 

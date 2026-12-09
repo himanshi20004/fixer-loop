@@ -47,6 +47,11 @@
         </p>
       </div>
 
+      <div class="issue-box">
+        <label for="issueInput" class="muted">Optional: Bug description or GitHub Issue URL (triggers a test-reproduction phase before repair)</label>
+        <textarea id="issueInput" rows="2" placeholder="e.g. paginate(items, 1, 3) returns page 2 instead of page 1 — or https://github.com/owner/repo/issues/12"></textarea>
+      </div>
+
       <div class="controls">
         <input id="accessCodeInput" type="password" placeholder="Access code (if required)" autocomplete="off">
         <button id="runBtn" class="btn-primary" disabled>Run Fixer Loop</button>

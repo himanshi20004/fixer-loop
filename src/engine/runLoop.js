@@ -3,7 +3,7 @@ import { parseUnifiedDiff } from './patch/parse.js';
 import { validatePatch } from './patch/validate.js';
 import { applyPatch } from './patch/apply.js';
 import { buildContext } from './context.js';
-import { buildPrompt, extractRationale, parseCannotFix } from './prompt.js';
+import { buildPrompt, buildReproPrompt, extractRationale, parseCannotFix } from './prompt.js';
 import { buildGaveUpReport, buildSuccessReport } from './report.js';
 
 /**
@@ -38,6 +38,7 @@ function failCountOf(summary) {
  *   id: string,
  *   seed: string,
  *   testCommand: readonly string[],
+ *   issueDescription?: string,
  *   config: import('../config/schema.js').FixerConfig,
  *   workspace: import('./types.js').Workspace,
  *   executor: import('./types.js').Executor,
@@ -48,7 +49,7 @@ function failCountOf(summary) {
  * @returns {Promise<import('./types.js').RunState>}
  */
 export async function runLoop(opts) {
-  const { id, seed, testCommand, config, workspace, executor, provider, publisher, onEvent } = opts;
+  const { id, seed, testCommand, issueDescription, config, workspace, executor, provider, publisher, onEvent } = opts;
 
   let eventId = 0;
   /**
@@ -132,7 +133,109 @@ export async function runLoop(opts) {
     lastTestSummary = baseline;
     emit('baseline', { summary: baseline });
 
-    if (baseline.passed) {
+    let activeReproPath = null;
+    const trimmedIssue = (issueDescription ?? '').trim();
+
+    if (trimmedIssue) {
+      setPhase('REPRODUCE', 0, 'running');
+      const existingFiles = workspace.listFiles();
+      const usesSingularTestDir = existingFiles.some((f) => f.startsWith('test/'));
+      const targetReproPath = `${usesSingularTestDir ? 'test' : 'tests'}/__repro_${id}.test.js`;
+
+      const reproContext = buildContext({ workspace, testSummary: baseline, config });
+      const reproPrompt = buildReproPrompt({
+        seed,
+        reproPath: targetReproPath,
+        issueDescription: trimmedIssue,
+        context: reproContext,
+        testSummary: baseline,
+        maxTestOutputChars: config.maxTestOutputChars,
+      });
+
+      const remainingBeforeRepro = config.maxTokens - state.tokens.total;
+      if (remainingBeforeRepro - reproPrompt.estTokens < 600) {
+        return finishGaveUp('MAX_TOKENS');
+      }
+
+      let reproLlm;
+      try {
+        reproLlm = await provider.propose({
+          systemPrompt: reproPrompt.systemPrompt,
+          userPrompt: reproPrompt.userPrompt,
+          model: config.model,
+          maxOutputTokens: Math.min(1500, remainingBeforeRepro - reproPrompt.estTokens),
+          iteration: 0,
+        });
+      } catch (err) {
+        emit('error', { message: err instanceof Error ? err.message : String(err) });
+        return finishGaveUp('PROVIDER_ERROR');
+      }
+
+      state.tokens.input += reproLlm.inputTokens;
+      state.tokens.output += reproLlm.outputTokens;
+      state.tokens.total += reproLlm.totalTokens;
+
+      emit('llm_response', {
+        iteration: 0,
+        inputTokens: reproLlm.inputTokens,
+        outputTokens: reproLlm.outputTokens,
+        totalTokens: state.tokens.total,
+        budgetRemaining: Math.max(0, config.maxTokens - state.tokens.total),
+        rationale: extractRationale(reproLlm.text),
+      });
+
+      const parsedRepro = parseUnifiedDiff(reproLlm.text);
+      const reproFile = parsedRepro.files.length === 1 ? parsedRepro.files[0] : null;
+      const validReproPath =
+        reproFile &&
+        reproFile.isNewFile &&
+        !reproFile.isDelete &&
+        !reproFile.newPath.startsWith('/') &&
+        !reproFile.newPath.split('/').includes('..') &&
+        /^(?:tests?|__tests__)\/[^/]+\.test\.[mc]?js$/i.test(reproFile.newPath);
+
+      if (parsedRepro.isMalformed || !validReproPath) {
+        emit('repro_result', {
+          reproduced: false,
+          reason: 'Reproduction diff must create a single new *.test.js file under tests/ or test/',
+        });
+        return finishGaveUp('CANNOT_REPRODUCE', 'Model failed to produce a valid standalone reproduction test diff.');
+      }
+
+      const reproLines = [];
+      for (const h of reproFile.hunks) {
+        for (const l of h.lines) {
+          if (l.type === '+' || l.type === ' ') reproLines.push(l.text);
+        }
+      }
+      activeReproPath = reproFile.newPath;
+      workspace.writeReproTest?.(activeReproPath, reproLines.join('\n') + '\n');
+
+      const reproSummary = await executor.runTests({
+        cwd: workspace.dir,
+        command: testCommand,
+        timeoutMs: config.testTimeoutMs,
+        maxOutputChars: config.maxTestOutputChars,
+        verifyIntegrity: () => workspace.verifyIntegrity(),
+      });
+
+      emit('repro_result', {
+        reproduced: !reproSummary.passed,
+        path: activeReproPath,
+        summary: reproSummary,
+      });
+
+      if (reproSummary.passed) {
+        workspace.removeReproTest?.(activeReproPath);
+        activeReproPath = null;
+        return finishGaveUp(
+          'CANNOT_REPRODUCE',
+          'Generated reproduction test passed on the unpatched repository instead of failing.',
+        );
+      }
+
+      lastTestSummary = reproSummary;
+    } else if (baseline.passed) {
       const outcome = buildSuccessReport({
         kind: 'already_passing',
         iterations: 0,
@@ -147,7 +250,7 @@ export async function runLoop(opts) {
       return state;
     }
 
-    state.bestFailingCount = failCountOf(baseline);
+    state.bestFailingCount = failCountOf(lastTestSummary);
 
     let feedbackFromPrev;
     let cannotFixCount = 0;
@@ -406,6 +509,10 @@ export async function runLoop(opts) {
         state.attempts.push(attempt);
 
         setPhase('PUBLISH', iter, 'running');
+        if (activeReproPath) {
+          workspace.removeReproTest?.(activeReproPath);
+          activeReproPath = null;
+        }
         const { filesChanged, unifiedDiff } = workspace.diffFromSeed();
         const outcome = buildSuccessReport({
           kind: 'success',

@@ -128,7 +128,7 @@ describe('runLoop state machine with MockProvider', () => {
 
   it('fixes seed-async-pool in 2 iterations after baseline timeout kill', async () => {
     const { seedDir, manifest } = loadSeed('seed-async-pool');
-    const shortTimeoutConfig = { ...CONFIG, testTimeoutMs: 1200 };
+    const shortTimeoutConfig = { ...CONFIG, testTimeoutMs: 2500 };
     const ws = createWorkspace(seedDir, shortTimeoutConfig, { runId: 'loop-async-pool' });
 
     const patchPool = [

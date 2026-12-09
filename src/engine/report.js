@@ -58,6 +58,10 @@ export function buildGaveUpReport(opts) {
       summary = `Gave up because the model determined the issue cannot be fixed in source files after ${iterationsUsed} iteration(s) (${tokensUsed} tokens).`;
       defaultSuggestion = opts.suggestion || 'Tests may contain a specification contradiction that requires a human decision.';
       break;
+    case 'CANNOT_REPRODUCE':
+      summary = `Gave up because the reported issue could not be reproduced by a failing test (${tokensUsed} tokens).`;
+      defaultSuggestion = opts.suggestion || 'Provide a clearer bug description or check that the issue actually reproduces on the selected branch.';
+      break;
     case 'PROTECTED_PATH_REPEAT':
       summary = `Gave up because 2 or more attempts tried to modify protected files (${tokensUsed} tokens).`;
       defaultSuggestion = 'Tests and config files are protected; ensure the bug is fixable in application source files.';

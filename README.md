@@ -24,7 +24,8 @@ src/sandbox/ (temp dir isolation, chmod 444/555, SHA-256 integrity, process-grou
 ```
 
 - **State Machine (`src/engine/runLoop.js`):**
-  `INIT → BASELINE_TEST → PROPOSE → VALIDATE → APPLY → TEST → EVALUATE → PUBLISH → DONE`
+  `INIT → BASELINE_TEST → [REPRODUCE] → PROPOSE → VALIDATE → APPLY → TEST → EVALUATE → PUBLISH → DONE`
+  - Optional `REPRODUCE` phase when a bug description or GitHub Issue URL is provided: generates a temporary `node:test` file, verifies it fails in `exec.js`, runs the repair loop against it, and removes the temporary test before computing the final PR diff.
   - Pre-checks token budget before every model call (`MAX_TOKENS`).
   - Reverts workspace snapshots on test regression (`tests_regressed`).
   - Detects `CANNOT_FIX: <reason>` (with one confirmation retry), `NO_PROGRESS`, and `PROTECTED_PATH_REPEAT`.

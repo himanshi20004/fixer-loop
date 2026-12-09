@@ -1,4 +1,4 @@
-const PHASES = ['INIT', 'BASELINE_TEST', 'PROPOSE', 'VALIDATE', 'APPLY', 'TEST', 'EVALUATE', 'PUBLISH', 'DONE'];
+const PHASES = ['INIT', 'BASELINE_TEST', 'REPRODUCE', 'PROPOSE', 'VALIDATE', 'APPLY', 'TEST', 'EVALUATE', 'PUBLISH', 'DONE'];
 
 const tabSeeds = document.getElementById('tabSeeds');
 const tabGithub = document.getElementById('tabGithub');
@@ -9,6 +9,7 @@ const repoUrlInput = document.getElementById('repoUrlInput');
 const loadBranchesBtn = document.getElementById('loadBranchesBtn');
 const branchSelect = document.getElementById('branchSelect');
 const repoMetaLabel = document.getElementById('repoMetaLabel');
+const issueInput = document.getElementById('issueInput');
 const runBtn = document.getElementById('runBtn');
 const accessCodeInput = document.getElementById('accessCodeInput');
 const configBadge = document.getElementById('configBadge');
@@ -220,12 +221,14 @@ runBtn.addEventListener('click', async () => {
   outcomeSection.classList.add('hidden');
   runSection.classList.remove('hidden');
 
+  const issueVal = issueInput.value.trim() || undefined;
   const payload =
     mode === 'seeds'
-      ? { seed: selectedSeed, accessCode: accessCodeInput.value || undefined }
+      ? { seed: selectedSeed, issue: issueVal, accessCode: accessCodeInput.value || undefined }
       : {
           repoUrl: repoUrlInput.value.trim(),
           ref: branchSelect.disabled ? undefined : branchSelect.value || undefined,
+          issue: issueVal,
           accessCode: accessCodeInput.value || undefined,
         };
 
@@ -267,6 +270,13 @@ runBtn.addEventListener('click', async () => {
     const { summary } = JSON.parse(e.data);
     const label = summary.passed ? 'passed' : summary.timedOut ? 'timed out' : `${summary.tests?.failed ?? '?'} failing`;
     addTimelineItem('Baseline test run', label, summary.passed ? 'ok' : 'warn', summary.failingNames.join(', '));
+  });
+
+  es.addEventListener('repro_result', (e) => {
+    const ev = JSON.parse(e.data);
+    const badge = ev.reproduced ? 'reproduced (failing)' : 'not reproduced';
+    const detail = ev.path ? `Temp test: ${ev.path}` : (ev.reason || '');
+    addTimelineItem('Issue reproduction', badge, ev.reproduced ? 'warn' : 'err', detail);
   });
 
   es.addEventListener('llm_response', (e) => {

@@ -92,3 +92,58 @@ export function buildPrompt(opts) {
     estTokens,
   };
 }
+
+export const REPRO_SYSTEM_PROMPT = `You are Fixer Loop, an automated CI repair agent.
+Your task in this phase is to write a minimal, standalone \`node:test\` file that reproduces the reported bug and FAILS against the current codebase.
+
+Rules:
+1. Create ONLY ONE new test file at the exact path requested in the user prompt using a single fenced \`\`\`diff block (--- /dev/null, +++ b/<requested-path>).
+2. Use only Node built-in modules (\`node:test\`, \`node:assert/strict\`) and relative imports to the application source files.
+3. The test MUST fail on the current buggy code and pass once the bug is fixed.
+4. Do NOT modify any existing source or test files.`;
+
+/**
+ * Build the prompt for the reproduction phase.
+ *
+ * @param {{
+ *   seed: string,
+ *   reproPath: string,
+ *   issueDescription: string,
+ *   context: { files: Array<{ path: string, content: string }> },
+ *   testSummary?: import('./types.js').TestSummary,
+ *   maxTestOutputChars?: number
+ * }} opts
+ * @returns {{ systemPrompt: string, userPrompt: string, chars: number, estTokens: number }}
+ */
+export function buildReproPrompt(opts) {
+  const { seed, reproPath, issueDescription, context, testSummary } = opts;
+  const maxOut = opts.maxTestOutputChars ?? 6000;
+
+  const sections = [
+    `Repository: ${seed}`,
+    `Target new test file path: ${reproPath}`,
+    `## Reported Bug / Issue\n${issueDescription}`,
+  ];
+
+  if (testSummary && !testSummary.passed && testSummary.outputTail) {
+    sections.push(`## Baseline Test Output\n\`\`\`\n${testSummary.outputTail.slice(-maxOut)}\n\`\`\``);
+  }
+
+  if (context.files.length > 0) {
+    const fileBlocks = context.files
+      .map((f) => `### ${f.path}\n\`\`\`js\n${f.content}\n\`\`\``)
+      .join('\n\n');
+    sections.push(`## Relevant Files\n${fileBlocks}`);
+  }
+
+  const userPrompt = sections.join('\n\n');
+  const chars = REPRO_SYSTEM_PROMPT.length + userPrompt.length;
+  const estTokens = Math.ceil(chars / 3.5);
+
+  return {
+    systemPrompt: REPRO_SYSTEM_PROMPT,
+    userPrompt,
+    chars,
+    estTokens,
+  };
+}

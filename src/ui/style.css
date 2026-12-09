@@ -107,6 +107,17 @@ input[type="text"], input[type="password"], select {
 }
 #repoUrlInput { flex: 1; min-width: 280px; }
 
+.issue-box { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.85rem; font-size: 0.82rem; }
+textarea {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 0.55rem 0.75rem;
+  border-radius: 6px;
+  font-family: inherit;
+  resize: vertical;
+}
+
 .btn-primary, .btn-secondary {
   border: none;
   border-radius: 6px;

@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createTwoFilesPatch } from 'diff';
 import { isProtectedDir, isProtectedPath, normalizeRelPath } from './glob.js';
-import { buildIntegrityManifest, verifyIntegrityManifest } from './integrity.js';
+import { buildIntegrityManifest, computeFileHash, verifyIntegrityManifest } from './integrity.js';
 
 /**
  * Walk a directory recursively and return sorted relative file paths (forward slashes).
@@ -210,6 +210,53 @@ export function createWorkspace(seedDir, config, options = {}) {
         filesChanged,
         unifiedDiff: chunks.join('\n'),
       };
+    },
+
+    /**
+     * Write a temporary reproduction test file, lock it (0o444), and track its hash.
+     * @param {string} relPath
+     * @param {string} content
+     */
+    writeReproTest(relPath, content) {
+      const target = path.resolve(workspaceDir, relPath);
+      const relCheck = path.relative(workspaceDir, target);
+      if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+        throw new Error(`Reproduction path escapes workspace: ${relPath}`);
+      }
+      const parentDir = path.dirname(target);
+      fs.mkdirSync(parentDir, { recursive: true });
+      fs.chmodSync(parentDir, 0o755);
+      if (fs.existsSync(target)) {
+        fs.chmodSync(target, 0o644);
+      }
+      fs.writeFileSync(target, content, 'utf8');
+      fs.chmodSync(target, 0o444);
+      const relParent = normalizeRelPath(path.relative(workspaceDir, parentDir));
+      if (isProtectedDir(relParent, config.protectedPaths)) {
+        fs.chmodSync(parentDir, 0o555);
+      }
+      manifest[normalizeRelPath(relPath)] = computeFileHash(target);
+    },
+
+    /**
+     * Remove a temporary reproduction test file and its hash before final diffing.
+     * @param {string} relPath
+     */
+    removeReproTest(relPath) {
+      const target = path.resolve(workspaceDir, relPath);
+      const parentDir = path.dirname(target);
+      if (fs.existsSync(parentDir)) {
+        fs.chmodSync(parentDir, 0o755);
+      }
+      if (fs.existsSync(target)) {
+        fs.chmodSync(target, 0o644);
+        fs.unlinkSync(target);
+      }
+      const relParent = normalizeRelPath(path.relative(workspaceDir, parentDir));
+      if (fs.existsSync(parentDir) && isProtectedDir(relParent, config.protectedPaths)) {
+        fs.chmodSync(parentDir, 0o555);
+      }
+      delete manifest[normalizeRelPath(relPath)];
     },
 
     /**

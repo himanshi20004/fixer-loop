@@ -253,6 +253,70 @@ export async function fetchRepoBranches(opts) {
 }
 
 /**
+ * Parse a GitHub Issue URL (`https://github.com/<owner>/<repo>/issues/<number>`).
+ * Returns null if the input is not a GitHub Issue URL.
+ *
+ * @param {string} input
+ * @returns {{ owner: string, repo: string, number: number } | null}
+ */
+export function parseGitHubIssueUrl(input) {
+  if (typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  if (!/^https:\/\/github\.com\//i.test(trimmed)) return null;
+
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.hostname.toLowerCase() !== 'github.com') return null;
+
+  const parts = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/');
+  if (parts.length !== 4 || parts[2] !== 'issues') return null;
+
+  const [owner, repo, , numStr] = parts;
+  const number = Number(numStr);
+  if (!VALID_SEGMENT.test(owner) || !VALID_SEGMENT.test(repo) || !Number.isInteger(number) || number <= 0) {
+    return null;
+  }
+
+  return { owner, repo, number };
+}
+
+/**
+ * Resolve an issue input (either a plain bug description or a GitHub Issue URL)
+ * into a bounded text description for the reproduction phase.
+ *
+ * @param {{ issue: string, fetchFn?: typeof fetch, githubToken?: string, maxChars?: number }} opts
+ * @returns {Promise<string>}
+ */
+export async function resolveIssueDescription({ issue, fetchFn = fetch, githubToken, maxChars = 4000 }) {
+  const trimmed = (issue ?? '').trim();
+  if (!trimmed) return '';
+
+  const parsed = parseGitHubIssueUrl(trimmed);
+  if (!parsed) {
+    return trimmed.slice(0, maxChars);
+  }
+
+  const res = await fetchFn(
+    `${GITHUB_API}/repos/${parsed.owner}/${parsed.repo}/issues/${parsed.number}`,
+    { headers: ghHeaders(githubToken) },
+  );
+  if (!res.ok) {
+    throw new Error(`Failed to fetch GitHub issue ${parsed.owner}/${parsed.repo}#${parsed.number} (HTTP ${res.status})`);
+  }
+  const data = await res.json();
+  if (data.pull_request) {
+    throw new Error(`URL points to a pull request, not an issue`);
+  }
+
+  const combined = `GitHub Issue #${parsed.number}: ${data.title ?? ''}\n\n${data.body ?? ''}`.trim();
+  return combined.slice(0, maxChars);
+}
+
+/**
  * Run `npm ci` or `npm install` with `--ignore-scripts`, stripped env, and hard timeout.
  * @param {{ cwd: string, timeoutMs: number, useCi: boolean }} opts
  * @returns {Promise<void>}
